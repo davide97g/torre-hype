@@ -1,0 +1,11 @@
+{
+  "name": "torre-hype",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "rm -rf dist && bun build src/main.ts --outfile dist/main.js --minify --target browser && cp -R index.html public/kenney dist/",
+    "dev": "bun run build && bunx serve dist -l 5180",
+    "zip": "bun run build && cd dist && rm -f ../torre-hype.zip && zip -qr ../torre-hype.zip .",
+    "cover": "bun build src/cover.ts --outfile dist/cover.js --target browser && cp cover.html dist/ && echo 'apri http://localhost:5180/cover.html a 630x500 e cattura in itch/cover.png'"
+  }
+}

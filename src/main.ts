@@ -715,7 +715,9 @@ function update(dt: number) {
     const target = floorY(p.floor) - VH * 0.62;
     if (target < camY) camY += (target - camY) * Math.min(1, dt * 5);
   }
-  if (p.y - PH < camY + VH * 0.2) camY = p.y - PH - VH * 0.2;
+  // ...ma senza mai spingere fuori dal fondo il piano da cui sei partito: con lo schermo basso
+  // (embed di itch, portatili) un salto pieno dal piano terra altrimenti ti faceva morire ricadendo
+  if (p.y - PH < camY + VH * 0.2) camY = Math.max(p.y - PH - VH * 0.2, floorY(p.floor) + 24 - VH);
 
   const topFloor = Math.floor(-camY / FS) + 2;
   while (plats[plats.length - 1].n < topFloor) plats.push(makePlat(plats[plats.length - 1].n + 1));

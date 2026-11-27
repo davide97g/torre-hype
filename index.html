@@ -30,10 +30,87 @@
         display: block;
         image-rendering: pixelated;
       }
+      /* nick prima di giocare: --u = un pixel del gioco in px CSS */
+      .nick {
+        --u: 2px;
+        position: fixed;
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(calc(220 * var(--u)), 92vw);
+        display: grid;
+        gap: calc(5 * var(--u));
+        font: calc(8 * var(--u)) / 1.4 "Press Start 2P", monospace;
+        color: #e6e0ff;
+        text-align: center;
+        -webkit-user-select: text;
+        user-select: text;
+        touch-action: manipulation;
+      }
+      .nick[hidden] {
+        display: none;
+      }
+      .nick label {
+        color: #ff2bd6;
+        text-shadow: 2px 0 #00e5ff;
+      }
+      .nick input,
+      .nick button {
+        font: inherit;
+        border-radius: 0;
+        border: calc(2 * var(--u)) solid #00e5ff;
+        background: #0a0014;
+        color: #fff;
+        padding: calc(5 * var(--u)) calc(6 * var(--u));
+      }
+      .nick input {
+        text-align: center;
+        font-size: max(16px, calc(8 * var(--u)));
+        min-width: 0;
+      }
+      .nick input::placeholder {
+        color: #6c5f92;
+      }
+      .nick input:focus,
+      .nick button:focus-visible {
+        outline: calc(2 * var(--u)) solid #b6ff00;
+        outline-offset: 0;
+      }
+      .nick .row {
+        display: grid;
+        grid-template-columns: 2fr 1fr;
+        gap: calc(6 * var(--u));
+      }
+      .nick button {
+        cursor: pointer;
+        min-height: 44px;
+      }
+      .nick button[type="submit"] {
+        background: #ff2bd6;
+        border-color: #ff2bd6;
+        box-shadow: calc(3 * var(--u)) calc(3 * var(--u)) 0 #00e5ff;
+      }
+      .nick button[type="button"] {
+        color: #a89cc8;
+        border-color: #3a2f5c;
+      }
+      .nick small {
+        font-size: calc(6 * var(--u));
+        color: #a89cc8;
+        line-height: 1.6;
+      }
     </style>
   </head>
   <body>
     <canvas id="game"></canvas>
+    <form id="nick" class="nick" hidden autocomplete="off">
+      <label for="nick-input">IL TUO NICK</label>
+      <input id="nick-input" name="nick" maxlength="16" placeholder="anonimo" enterkeyhint="go" spellcheck="false" />
+      <div class="row">
+        <button type="submit">GIOCA</button>
+        <button type="button" id="skip">SALTA</button>
+      </div>
+      <small>Nick visibile solo a Davide. Classifica pubblica anonima.</small>
+    </form>
     <script type="module" src="./main.js"></script>
   </body>
 </html>

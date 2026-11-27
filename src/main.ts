@@ -1,4 +1,5 @@
 import { beat, initAudio, isMuted, setIntensity, sfx, startMusic, stopMusic, toggleMute } from "./audio";
+import { board, player, setNick, submit, type Board } from "./scores";
 import { buildSprites, FRAMES, SPRITE_H, SPRITE_W, type FrameName } from "./sprite";
 
 // Tutto è disegnato su un buffer a bassa risoluzione (pixel di gioco), poi ingrandito senza smussare.
@@ -130,6 +131,8 @@ function fitCanvas() {
   const s = Math.min(window.innerWidth / VW, window.innerHeight / VH);
   canvas.style.width = `${VW * s}px`;
   canvas.style.height = `${VH * s}px`;
+  nickForm.style.setProperty("--u", `${s}px`);
+  formY = -1;
   canvas.width = Math.round(VW * s * dpr);
   canvas.height = Math.round(VH * s * dpr);
   out.imageSmoothingEnabled = false;
@@ -158,6 +161,44 @@ function saveBest(v: number) {
   }
 }
 
+// ---------- nick + classifica ----------
+const nickForm = document.getElementById("nick") as HTMLFormElement;
+const nickInput = nickForm.querySelector("input")!;
+nickInput.value = player().nick || "";
+nickForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  setNick(nickInput.value);
+  nickInput.blur();
+  initAudio();
+  startGame();
+});
+document.getElementById("skip")!.addEventListener("click", () => {
+  nickInput.value = player().nick || "";
+  initAudio();
+  startGame();
+});
+let lb: Board | null = null;
+let lbState: "idle" | "loading" | "ok" | "off" = "idle";
+function showForm(on: boolean) {
+  if (!on && nickForm.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+  nickForm.hidden = !on;
+  if (on && !isTouch && !matchMedia("(pointer: coarse)").matches) setTimeout(() => nickInput.focus(), 0);
+}
+// il form segue il titolo: parte subito sotto l'ultima riga disegnata
+let formY = -1;
+function placeForm(y: number) {
+  if (y === formY) return;
+  formY = y;
+  const r = canvas.getBoundingClientRect();
+  nickForm.style.top = `${r.top + (y * r.height) / VH}px`;
+}
+function toTitle() {
+  state = "title";
+  anyPress = false;
+  nickInput.value = player().nick || "";
+  showForm(true);
+}
+
 // ---------- input ----------
 const keys = new Set<string>();
 let jumpQueued = false;
@@ -167,6 +208,11 @@ let isTouch = false;
 const JUMP_KEYS = [" ", "arrowup", "w", "z"];
 
 window.addEventListener("keydown", (e) => {
+  if (!nickForm.hidden && nickForm.contains(e.target as Node)) return; // si sta scrivendo il nick
+  if (e.key === "Escape" && state === "over" && overDelay <= 0) {
+    toTitle();
+    return;
+  }
   if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " "].includes(e.key)) e.preventDefault();
   if (e.repeat) return;
   const k = e.key.toLowerCase();
@@ -429,6 +475,7 @@ function endCombo() {
 }
 
 function startGame() {
+  showForm(false);
   anyPress = false;
   jumpQueued = false;
   sfx.select();
@@ -445,6 +492,15 @@ function gameOver() {
     best = score;
     saveBest(best);
   }
+  lb = null;
+  lbState = "loading";
+  const run = score > 0 ? submit(score, maxFloor, bestCombo) : Promise.resolve(null);
+  run
+    .then(() => board(5))
+    .then((b) => {
+      lb = b;
+      lbState = b ? "ok" : "off";
+    });
   sfx.over();
   stopMusic();
   anyPress = false;
@@ -458,7 +514,7 @@ function update(dt: number) {
   clock += dt;
   updateFx(dt);
   if (state === "title") {
-    if (anyPress) startGame();
+    if (anyPress) startGame(); // tocco/tasto sulla canvas: si gioca col nick che c'è
     return;
   }
   if (state === "over") {
@@ -1265,7 +1321,7 @@ function drawTitle() {
   const cx = VW / 2;
   const big = VW >= 300 ? 24 : 16;
   rays(cx, VH * 0.36, Math.max(VW, VH), 16, clock * 80, 0.1);
-  let y = Math.round(VH * 0.1);
+  let y = Math.round(VH * (VH < 440 ? 0.04 : 0.1)); // sotto c'è il form del nick
   chromaText("GIORNO 1/31", cx, y, 8, "#ffe600", 1);
   y += 20;
   rainbowText("LA TORRE", cx, y, big, clock * 120, 3);
@@ -1290,8 +1346,8 @@ function drawTitle() {
     : ["FRECCE: CORRI", "SPAZIO: SALTA", "PIU' CORRI, PIU' VOLI", "2+ PIANI = COMBO", "M AUDIO  P PAUSA"];
   lines.forEach((l, i) => text(l, cx, y + i * 13, 8, "#e6e0ff", "center"));
   y += lines.length * 13 + 10;
-  if (Math.floor(clock * 3) % 2 === 0) chromaText(isTouch ? "TOCCA E SPACCA" : "PREMI UN TASTO", cx, y, 8, hue(clock * 300), 2);
-  if (best > 0) text(`RECORD ${best}`, cx, y + 16, 8, "#b6ff00", "center");
+  if (best > 0) text(`RECORD ${best}`, cx, y, 8, "#b6ff00", "center");
+  placeForm(y + (best > 0 ? 16 : 2));
 }
 
 function drawOver() {
@@ -1320,6 +1376,31 @@ function drawOver() {
   if (score >= best && score > 0) rainbowText("NUOVO RECORD!", cx, y + 8, 8, clock * 200, 2);
   if (overDelay <= 0 && Math.floor(clock * 2) % 2 === 0)
     text(isTouch ? "TOCCA PER RIPROVARE" : "PREMI UN TASTO", cx, y + 30, 8, "#ffffff", "center");
+  if (!isTouch && overDelay <= 0) text("ESC: CAMBIA NOME", cx, y + 44, 8, "#a89cc8", "center");
+  drawBoard(cx, y + 66);
+}
+
+function drawBoard(cx: number, y: number) {
+  chromaText("CLASSIFICA", cx, y, 8, "#ff2bd6", 1);
+  y += 16;
+  if (lbState === "loading") return text("...", cx, y, 8, "#a89cc8", "center");
+  if (lbState === "off" || !lb) return text("OFFLINE", cx, y, 8, "#a89cc8", "center");
+  if (!lb.rows.length) return text("SEI IL PRIMO!", cx, y, 8, "#b6ff00", "center");
+  const w = Math.min(VW - 40, 200);
+  const row = (rank: number, who: string, pts: number, me: boolean) => {
+    const c = me ? "#b6ff00" : "#e6e0ff";
+    text(`${rank}.`, cx - w / 2, y, 8, c, "left");
+    text(who, cx - w / 2 + 34, y, 8, c, "left");
+    text(String(pts), cx + w / 2, y, 8, c, "right");
+    y += 13;
+  };
+  for (const r of lb.rows) row(r.rank, r.me ? "TU" : `#${r.tag}`, r.score, !!r.me);
+  if (lb.me?.rank && lb.me.rank > lb.rows.length) {
+    text("...", cx, y - 4, 8, "#a89cc8", "center");
+    y += 9;
+    row(lb.me.rank, "TU", lb.me.score, true);
+  }
+  text(`${lb.total} GIOCATORI`, cx, y + 4, 8, "#a89cc8", "center");
 }
 
 function draw() {
@@ -1374,4 +1455,6 @@ document.addEventListener("visibilitychange", () => {
 layout();
 fitCanvas();
 reset();
+showForm(true);
+if (location.hostname === "localhost") Object.assign(window, { __die: gameOver }); // solo per i test in locale
 requestAnimationFrame(frame);

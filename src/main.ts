@@ -1345,7 +1345,9 @@ function drawTitle() {
   y += 84;
   const lines = isTouch
     ? ["< > CORRI", "SALTA = SALTA", "PIU' CORRI, PIU' VOLI", "2+ PIANI = COMBO"]
-    : ["FRECCE: CORRI", "SPAZIO: SALTA", "PIU' CORRI, PIU' VOLI", "2+ PIANI = COMBO", "M AUDIO  P PAUSA"];
+    : VH < 400 // schermi bassi (embed itch 960x720): due righe in meno, il form del nick ci sta
+      ? ["FRECCE CORRI  SPAZIO SALTA", "PIU' CORRI, PIU' VOLI", "2+ PIANI = COMBO  M AUDIO"]
+      : ["FRECCE: CORRI", "SPAZIO: SALTA", "PIU' CORRI, PIU' VOLI", "2+ PIANI = COMBO", "M AUDIO  P PAUSA"];
   lines.forEach((l, i) => text(l, cx, y + i * 13, 8, "#e6e0ff", "center"));
   y += lines.length * 13 + 10;
   if (best > 0) text(`RECORD ${best}`, cx, y, 8, "#b6ff00", "center");

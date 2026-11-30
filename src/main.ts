@@ -80,10 +80,12 @@ const padHeight = () => {
 function layout() {
   const w = window.innerWidth;
   const h = window.innerHeight - padHeight();
-  PX = Math.max(2, Math.min(Math.floor(h / 380), Math.floor(w / 190)));
+  // Desktop: pixel di gioco interi (≥2 px CSS). Telefoni: scala libera, almeno ~300 px di gioco in larghezza e
+  // ~520 in altezza, altrimenti la torre sembra zoomata e non si vede dove saltare.
+  PX = hasPad ? Math.max(1, Math.min(h / 520, w / 300)) : Math.max(2, Math.min(Math.floor(h / 380), Math.floor(w / 190)));
   VH = Math.ceil(h / PX);
   VW = Math.ceil(w / PX);
-  WALL = VW > 300 ? TS * 2 : TS;
+  WALL = VW > 400 ? TS * 2 : TS;
   LEFT = WALL;
   RIGHT = VW - WALL;
   overlay = document.createElement("canvas");
@@ -244,12 +246,19 @@ if (hasPad) {
   });
   showMute();
   const fs = document.getElementById("fs")!;
-  if (document.fullscreenEnabled) {
+  // Schermo intero solo dove funziona davvero: niente su iPhone (Safari lo dà solo ai video) e niente dentro
+  // un iframe (itch.io ha il suo pulsante). Se il browser lo rifiuta, il pulsante sparisce.
+  const iPhone = /iPhone|iPod/.test(navigator.userAgent);
+  const framed = window.self !== window.top;
+  if (document.fullscreenEnabled && !iPhone && !framed) {
     fs.addEventListener("click", () => {
       if (document.fullscreenElement) document.exitFullscreen();
-      else document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
+      else
+        document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {
+          fs.hidden = true;
+        });
     });
-  } else fs.hidden = true; // iPhone: niente Fullscreen API, si usa "Aggiungi a Home" o il fullscreen di itch
+  } else fs.hidden = true;
 }
 
 function readTouches(list: TouchList) {

@@ -5,9 +5,16 @@ const INK = "#1b1020";
 const POP = ["#ff3d8b", "#1fb6ff", "#7ed321", "#ffd60a", "#ff7a1a", "#8a5cff"];
 
 const canvas = document.getElementById("cover") as HTMLCanvasElement;
-canvas.width = W;
-canvas.height = H;
+// ?s=3 disegna a 3x (sfondo del banner della landing), ?notitle senza titolo e combo
+const qs = new URLSearchParams(location.search);
+const S = Number(qs.get("s") || 1);
+const NOTITLE = qs.has("notitle");
+canvas.width = W * S;
+canvas.height = H * S;
+canvas.style.width = `${W * S}px`;
+canvas.style.height = `${H * S}px`;
 const g = canvas.getContext("2d")!;
+g.scale(S, S);
 
 const load = (n: string) =>
   new Promise<HTMLImageElement>((res) => {
@@ -154,6 +161,7 @@ async function main() {
   put(gpu, 195, 278, 38, -0.1);
   // eroe che salta
   put(jump, 300, 285, 150, -0.12);
+  if (NOTITLE) return;
   // titolo
   text("GIORNO 1/31", W / 2, 36, "22px 'Lilita One'", "#ffd60a", 6);
   rainbow("LA TORRE", W / 2, 92, 64, 0);

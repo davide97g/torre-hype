@@ -2,7 +2,7 @@
 <html lang="it">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <title>La Torre dell'Hype</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -11,6 +11,9 @@
       rel="stylesheet"
     />
     <style>
+      :root {
+        --pad-h: calc(clamp(104px, 19vh, 150px) + env(safe-area-inset-bottom));
+      }
       html,
       body {
         margin: 0;
@@ -25,6 +28,103 @@
         display: flex;
         align-items: center;
         justify-content: center;
+        box-sizing: border-box;
+      }
+      body.has-pad {
+        align-items: flex-start;
+        padding-bottom: var(--pad-h);
+        background: #1b1020;
+        -webkit-touch-callout: none;
+      }
+      /* barra dei comandi sui telefoni: sotto il campo di gioco, mai sopra */
+      .pad {
+        --zone: #7b3fe4;
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: var(--pad-h);
+        box-sizing: border-box;
+        padding: 16px max(14px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+        display: grid;
+        grid-template-columns: 1fr 1fr auto 1.6fr;
+        gap: 10px;
+        background: var(--zone);
+        border-top: 4px solid #1b1020;
+        transition: background 0.6s;
+        touch-action: none;
+      }
+      .pad[hidden] {
+        display: none;
+      }
+      /* bordo a zigzag come nell'HUD */
+      .pad::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: -4px;
+        height: 8px;
+        background: linear-gradient(135deg, #1b1020 25%, transparent 25%) 0 0 / 12px 8px,
+          linear-gradient(225deg, #1b1020 25%, transparent 25%) 0 0 / 12px 8px;
+      }
+      .pad button {
+        font: 22px/1 "Lilita One", sans-serif;
+        color: #1b1020;
+        background: #ffd60a;
+        border: 3px solid #1b1020;
+        border-radius: 20px;
+        box-shadow: 0 6px 0 #1b1020;
+        margin-bottom: 6px;
+        display: grid;
+        place-items: center;
+        padding: 0;
+        touch-action: none;
+        -webkit-tap-highlight-color: transparent;
+        -webkit-user-select: none;
+        user-select: none;
+        transition: transform 0.05s, box-shadow 0.05s;
+      }
+      .pad button.is-down,
+      .pad button:active {
+        transform: translateY(5px);
+        box-shadow: 0 1px 0 #1b1020;
+      }
+      .pad svg {
+        width: 46%;
+        max-width: 44px;
+        height: auto;
+        fill: #1b1020;
+      }
+      .pad .pad__jump {
+        background: #ff3d8b;
+        color: #fff;
+        font-size: 26px;
+        letter-spacing: 1px;
+        -webkit-text-stroke: 1.5px #1b1020;
+        paint-order: stroke fill;
+      }
+      .pad__mini {
+        display: grid;
+        gap: 8px;
+        grid-template-rows: 1fr 1fr;
+      }
+      .pad .pad__mini button {
+        width: 44px;
+        border-radius: 14px;
+        background: #fff;
+        box-shadow: 0 4px 0 #1b1020;
+        margin-bottom: 4px;
+      }
+      .pad .pad__mini svg {
+        width: 22px;
+      }
+      .pad #mute .off,
+      .pad #mute.is-off .on {
+        display: none;
+      }
+      .pad #mute.is-off .off {
+        display: block;
       }
       canvas {
         display: block;
@@ -107,12 +207,21 @@
   </head>
   <body>
     <canvas id="game"></canvas>
+    <div id="pad" class="pad" hidden>
+      <button type="button" data-k="left" aria-label="Sinistra"><svg viewBox="0 0 24 24"><path d="M16 3.5v17a1 1 0 0 1-1.6.8L3.6 12.8a1 1 0 0 1 0-1.6l10.8-8.5A1 1 0 0 1 16 3.5z" /></svg></button>
+      <button type="button" data-k="right" aria-label="Destra"><svg viewBox="0 0 24 24"><path d="M8 3.5v17a1 1 0 0 0 1.6.8l10.8-8.5a1 1 0 0 0 0-1.6L9.6 2.7A1 1 0 0 0 8 3.5z" /></svg></button>
+      <div class="pad__mini">
+        <button type="button" id="mute" aria-label="Audio"><svg class="on" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM15 8.5a5 5 0 0 1 0 7l-1.4-1.4a3 3 0 0 0 0-4.2zM17.8 5.7a9 9 0 0 1 0 12.6l-1.4-1.4a7 7 0 0 0 0-9.8z" /></svg><svg class="off" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM15.3 8.3l2.2 2.3 2.2-2.3 1.4 1.4-2.2 2.3 2.2 2.3-1.4 1.4-2.2-2.3-2.2 2.3-1.4-1.4 2.2-2.3-2.2-2.3z" /></svg></button>
+        <button type="button" id="fs" aria-label="Schermo intero"><svg viewBox="0 0 24 24"><path d="M3 3h7v2.5H5.5V10H3zM14 3h7v7h-2.5V5.5H14zM3 14h2.5v4.5H10V21H3zM18.5 14H21v7h-7v-2.5h4.5z" /></svg></button>
+      </div>
+      <button type="button" data-k="jump" class="pad__jump" aria-label="Salta">SALTA</button>
+    </div>
     <form id="nick" class="nick" hidden autocomplete="off">
       <label for="nick-input">IL TUO NICK</label>
       <input id="nick-input" name="nick" maxlength="16" placeholder="anonimo" enterkeyhint="go" spellcheck="false" />
       <div class="row">
         <button type="submit">GIOCA</button>
-        <button type="button" id="skip">SALTA</button>
+        <button type="button" id="skip">ANONIMO</button>
       </div>
       <small>Nick visibile solo a Davide. Classifica pubblica anonima.</small>
     </form>

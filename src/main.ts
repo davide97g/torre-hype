@@ -72,10 +72,14 @@ let WALL = 18;
 let LEFT = 18;
 let RIGHT = 302;
 let overlay: HTMLCanvasElement; // vignettatura leggera, calcolata una volta
+const padHeight = () => {
+  const el = document.getElementById("pad");
+  return el && !el.hidden ? el.getBoundingClientRect().height : 0;
+};
 
 function layout() {
   const w = window.innerWidth;
-  const h = window.innerHeight;
+  const h = window.innerHeight - padHeight();
   PX = Math.max(2, Math.min(Math.floor(h / 380), Math.floor(w / 190)));
   VH = Math.ceil(h / PX);
   VW = Math.ceil(w / PX);
@@ -97,7 +101,7 @@ function layout() {
 
 function fitCanvas() {
   const dpr = window.devicePixelRatio || 1;
-  const s = Math.min(window.innerWidth / VW, window.innerHeight / VH);
+  const s = Math.min(window.innerWidth / VW, (window.innerHeight - padHeight()) / VH);
   canvas.style.width = `${VW * s}px`;
   canvas.style.height = `${VH * s}px`;
   nickForm.style.setProperty("--u", `${s}px`);
@@ -198,6 +202,56 @@ window.addEventListener("keydown", (e) => {
 window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 window.addEventListener("blur", () => keys.clear());
 
+// Su telefoni e tablet (puntatore "grosso") i comandi sono pulsanti veri in una barra sotto il campo di gioco:
+// sinistra/destra sotto il pollice sinistro, SALTA grande sotto il destro, audio e schermo intero in mezzo.
+// Altrimenti (touch su un portatile) restano le tre zone invisibili sul canvas.
+const pad = document.getElementById("pad") as HTMLElement;
+const hasPad = matchMedia("(pointer: coarse)").matches || new URLSearchParams(location.search).has("touch"); // ?touch per provarla da desktop
+if (hasPad) {
+  isTouch = true;
+  pad.hidden = false;
+  document.body.classList.add("has-pad");
+  for (const b of pad.querySelectorAll<HTMLButtonElement>("button[data-k]")) {
+    const k = b.dataset.k as keyof typeof touch;
+    const down = (e: PointerEvent) => {
+      e.preventDefault();
+      try {
+        b.setPointerCapture(e.pointerId); // il dito può scivolare fuori dal pulsante senza rilasciarlo
+      } catch {
+        /* puntatore non catturabile */
+      }
+      b.classList.add("is-down");
+      if (k === "jump" && !touch.jump) jumpQueued = true;
+      touch[k] = true;
+      anyPress = true;
+      initAudio();
+      navigator.vibrate?.(8);
+    };
+    const up = () => {
+      b.classList.remove("is-down");
+      touch[k] = false;
+    };
+    b.addEventListener("pointerdown", down);
+    for (const ev of ["pointerup", "pointercancel", "lostpointercapture"] as const) b.addEventListener(ev, up);
+    b.addEventListener("contextmenu", (e) => e.preventDefault());
+  }
+  const mute = document.getElementById("mute")!;
+  const showMute = () => mute.classList.toggle("is-off", isMuted());
+  mute.addEventListener("click", () => {
+    initAudio();
+    toggleMute();
+    showMute();
+  });
+  showMute();
+  const fs = document.getElementById("fs")!;
+  if (document.fullscreenEnabled) {
+    fs.addEventListener("click", () => {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
+    });
+  } else fs.hidden = true; // iPhone: niente Fullscreen API, si usa "Aggiungi a Home" o il fullscreen di itch
+}
+
 function readTouches(list: TouchList) {
   const rect = canvas.getBoundingClientRect();
   const was = touch.jump;
@@ -220,7 +274,7 @@ for (const ev of ["touchstart", "touchmove", "touchend", "touchcancel"] as const
         anyPress = true;
         initAudio();
       }
-      readTouches(e.touches);
+      if (!hasPad) readTouches(e.touches); // con la barra il canvas serve solo per partire/riprovare
     },
     { passive: false },
   );
@@ -1276,8 +1330,13 @@ function drawBell() {
   text(bellBroken ? "ROTTA" : `G${Math.min(day + 1, 3)}/3`, bx + 21, by - 4, 8, bellBroken ? "#ff2b4a" : "#ffffff", "left");
 }
 
+let padZone: Zone | null = null;
 function drawHud() {
   const z = zoneOf(p.floor);
+  if (hasPad && z !== padZone) {
+    padZone = z; // la barra dei comandi prende il colore dei muri del livello
+    pad.style.setProperty("--zone", z.wall);
+  }
   const pump = Math.pow(1 - beat(), 3);
   g.fillStyle = INK;
   g.fillRect(0, 0, VW, 26);
@@ -1343,7 +1402,7 @@ function drawHud() {
     g.fillStyle = "rgba(255,0,60,0.12)";
     g.fillRect(0, 0, VW, VH);
   }
-  if (isTouch) {
+  if (isTouch && !hasPad) {
     g.fillStyle = "rgba(255,255,255,0.1)";
     g.fillRect(4, VH - 34, VW * 0.28 - 8, 30);
     g.fillRect(VW * 0.28 + 4, VH - 34, VW * 0.28 - 8, 30);
@@ -1388,7 +1447,7 @@ function drawTitle() {
   drawHero(frame, cx, y + 82 - bob, 0, 1, 1, face, 1.5);
   y += 92;
   const lines = isTouch
-    ? ["< > CORRI", "SALTA = SALTA", "PIU' CORRI, PIU' VOLI", "2+ PIANI = COMBO"]
+    ? ["PIU' CORRI, PIU' VOLI", "2+ PIANI DI FILA = COMBO", "TIENI PREMUTO SALTA"]
     : VH < 400 // schermi bassi (embed itch 960x720): due righe in meno, il form del nick ci sta
       ? ["FRECCE CORRI  SPAZIO SALTA", "PIU' CORRI, PIU' VOLI", "2+ PIANI = COMBO  M AUDIO"]
       : ["FRECCE: CORRI", "SPAZIO: SALTA", "PIU' CORRI, PIU' VOLI", "2+ PIANI = COMBO", "M AUDIO  P PAUSA"];

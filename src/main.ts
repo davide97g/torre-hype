@@ -213,6 +213,53 @@ if (hasPad) {
   isTouch = true;
   pad.hidden = false;
   document.body.classList.add("has-pad");
+  // slider: posizione assoluta del dito rispetto al centro, con una zona morta in mezzo (fermo)
+  const stick = document.getElementById("stick")!;
+  const knob = stick.querySelector<HTMLElement>(".stick__knob")!;
+  let stickId = -1;
+  const steer = (cx: number) => {
+    const r = stick.getBoundingClientRect();
+    const half = r.width / 2;
+    const dx = Math.max(-1, Math.min(1, (cx - (r.left + half)) / half));
+    const was = touch.left ? -1 : touch.right ? 1 : 0;
+    touch.left = dx < -0.14;
+    touch.right = dx > 0.14;
+    const now = touch.left ? -1 : touch.right ? 1 : 0;
+    if (now !== was && now !== 0) navigator.vibrate?.(6);
+    knob.style.setProperty("--x", `${dx * (half - 72)}px`);
+    stick.classList.toggle("is-left", touch.left);
+    stick.classList.toggle("is-right", touch.right);
+    stick.setAttribute("aria-valuenow", String(now));
+  };
+  const release = () => {
+    stickId = -1;
+    touch.left = touch.right = false;
+    knob.style.setProperty("--x", "0px");
+    stick.classList.remove("is-active", "is-left", "is-right");
+    stick.setAttribute("aria-valuenow", "0");
+  };
+  stick.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    stickId = e.pointerId;
+    try {
+      stick.setPointerCapture(e.pointerId);
+    } catch {
+      /* puntatore non catturabile */
+    }
+    stick.classList.add("is-active");
+    anyPress = true;
+    initAudio();
+    steer(e.clientX);
+  });
+  stick.addEventListener("pointermove", (e) => {
+    if (e.pointerId === stickId) steer(e.clientX);
+  });
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"] as const)
+    stick.addEventListener(ev, (e) => {
+      if (e.pointerId === stickId) release();
+    });
+  stick.addEventListener("contextmenu", (e) => e.preventDefault());
+
   for (const b of pad.querySelectorAll<HTMLButtonElement>("button[data-k]")) {
     const k = b.dataset.k as keyof typeof touch;
     const down = (e: PointerEvent) => {

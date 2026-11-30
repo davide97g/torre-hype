@@ -16,7 +16,7 @@ Pagina: https://davide97g.itch.io/torre-hype · build con `../tools/itch-push.sh
 
 ## Tema (Edit theme)
 
-- **Color**: BG `#14141c` · BG 2 `#1e1630` · Text `#e6e0ff` · Link `#ff2bd6`
+- **Color**: BG `#ff8fc6` · BG 2 `#fff4fa` · Text `#1b1020` · Link `#e0216f`
 - **Font**: header `Permanent Marker` se c'è, testo Lato
 
 ## Testi

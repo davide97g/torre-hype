@@ -114,6 +114,14 @@ function fitCanvas() {
   canvas.width = Math.round(VW * R);
   canvas.height = Math.round(VH * R);
   setRes(R);
+  // pulsante audio nell'angolo in alto a destra del campo di gioco
+  const r = canvas.getBoundingClientRect();
+  const m = document.getElementById("mute");
+  if (m) {
+    m.style.width = m.style.height = `${22 * s}px`;
+    m.style.left = `${r.left + (VW - 25) * s}px`;
+    m.style.top = `${r.top + 2 * s}px`;
+  }
 }
 window.addEventListener("resize", () => {
   if (state === "title") {
@@ -196,7 +204,10 @@ window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   keys.add(k);
   if (JUMP_KEYS.includes(k)) jumpQueued = true;
-  if (k === "m") toggleMute();
+  if (k === "m") {
+    toggleMute();
+    showMute();
+  }
   if (k === "p" && state === "play") paused = !paused;
   anyPress = true;
   initAudio();
@@ -284,29 +295,22 @@ if (hasPad) {
     for (const ev of ["pointerup", "pointercancel", "lostpointercapture"] as const) b.addEventListener(ev, up);
     b.addEventListener("contextmenu", (e) => e.preventDefault());
   }
-  const mute = document.getElementById("mute")!;
-  const showMute = () => mute.classList.toggle("is-off", isMuted());
-  mute.addEventListener("click", () => {
-    initAudio();
-    toggleMute();
-    showMute();
-  });
-  showMute();
-  const fs = document.getElementById("fs")!;
-  // Schermo intero solo dove funziona davvero: niente su iPhone (Safari lo dà solo ai video) e niente dentro
-  // un iframe (itch.io ha il suo pulsante). Se il browser lo rifiuta, il pulsante sparisce.
-  const iPhone = /iPhone|iPod/.test(navigator.userAgent);
-  const framed = window.self !== window.top;
-  if (document.fullscreenEnabled && !iPhone && !framed) {
-    fs.addEventListener("click", () => {
-      if (document.fullscreenElement) document.exitFullscreen();
-      else
-        document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {
-          fs.hidden = true;
-        });
-    });
-  } else fs.hidden = true;
 }
+
+// audio: pulsante in alto a destra, sopra l'HUD (su tutti i dispositivi; M da tastiera)
+const muteBtn = document.getElementById("mute")!;
+const showMute = () => muteBtn.classList.toggle("is-off", isMuted());
+muteBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+muteBtn.addEventListener("click", () => {
+  initAudio();
+  toggleMute();
+  showMute();
+  muteBtn.blur();
+});
+showMute();
+// iOS sblocca l'audio solo su certi gesti (touchend/click): ci si aggancia a tutti
+for (const ev of ["pointerdown", "pointerup", "touchend", "click", "keydown"] as const)
+  window.addEventListener(ev, () => initAudio(), { capture: true, passive: true });
 
 function readTouches(list: TouchList) {
   const rect = canvas.getBoundingClientRect();
@@ -1408,9 +1412,9 @@ function drawHud() {
   g.closePath();
   g.fill();
   text(`PIANO ${maxFloor}`, 6, 5, 8, "#ffffff");
-  text(`${score}`, VW - 6, 5, 8, "#ffd60a", "right");
+  text(`${score}`, VW - 30, 5, 8, "#ffd60a", "right");
   rainbowText(z.name, VW / 2, 15, 8, z.hue, 0);
-  if (VW > 260) text(`$${coins}`, VW - 6, 15, 8, "#7ed321", "right");
+  if (VW > 260) text(`$${coins}`, VW - 30, 15, 8, "#7ed321", "right");
   drawBell();
 
   if (combo.jumps > 0) {
@@ -1467,7 +1471,6 @@ function drawHud() {
     text(">", VW * 0.42, VH - 23, 8, "#ffffff", "center");
     text("SALTA", VW * 0.78, VH - 23, 8, "#ffffff", "center");
   }
-  if (isMuted()) text("M:OFF", VW - 6, VH - 12, 8, "#ffffff", "right");
 }
 
 function drawWorld() {

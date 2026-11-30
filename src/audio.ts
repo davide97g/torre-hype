@@ -9,10 +9,20 @@ let muted = false;
 
 export function initAudio() {
   if (ctx) {
-    if (ctx.state === "suspended") void ctx.resume();
+    // iOS: "suspended" finché non c'è un gesto, "interrupted" dopo una chiamata o il blocco schermo
+    if (ctx.state !== "running") void ctx.resume();
     return;
   }
+  // iOS 17+: sessione "playback", così la musica si sente anche con l'interruttore silenzioso attivo
+  const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+  if (session) session.type = "playback";
   ctx = new AudioContext();
+  // iOS sblocca l'audio solo se dentro il gesto parte davvero un suono: un buffer muto di un campione
+  const unlock = ctx.createBufferSource();
+  unlock.buffer = ctx.createBuffer(1, 1, 22050);
+  unlock.connect(ctx.destination);
+  unlock.start();
+  void ctx.resume();
   master = ctx.createGain();
   master.gain.value = muted ? 0 : 0.5;
   master.connect(ctx.destination);

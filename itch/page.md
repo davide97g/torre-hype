@@ -17,14 +17,14 @@ Pagina: https://davide97g.itch.io/torre-hype · build con `../tools/itch-push.sh
 ## Tema (Edit theme)
 
 - **Color**: BG `#14141c` · BG 2 `#1e1630` · Text `#e6e0ff` · Link `#ff2bd6`
-- **Font**: header `Press Start 2P` se c'è, testo Lato
+- **Font**: header `Permanent Marker` se c'è, testo Lato
 
 ## Testi
 
 **Short description**
 > Sali più in alto dell'hype dell'AI: più corri, più salti. Giorno 1 di "Videogiochi della mia infanzia".
 
-**Tags**: platformer, arcade, pixel-art, retro, synthwave, high-score, endless, singleplayer, short, italian
+**Tags**: platformer, arcade, cartoon, colorful, cute, high-score, endless, singleplayer, short, italian
 
 **Description**
 
@@ -43,7 +43,7 @@ COMANDI
 Frecce (o A/D) corri, Spazio salta (tienilo premuto per saltare appena tocchi), M audio, P pausa.
 Da telefono: il terzo sinistro dello schermo va a sinistra, quello centrale a destra, quello destro salta.
 
-Ispirato a Icy Tower (2001, Free Lunch Design). Grafica Kenney (CC0), musica e suoni generati nel browser. Codice: https://github.com/davide97g/torre-hype
+Ispirato a Icy Tower (2001, Free Lunch Design). Grafica art toy generata e disegnata nel codice, musica e suoni generati nel browser. Codice: https://github.com/davide97g/torre-hype
 
 ---
 

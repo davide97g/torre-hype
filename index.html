@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Permanent+Marker&display=swap"
       rel="stylesheet"
     />
     <style>
@@ -28,7 +28,7 @@
       }
       canvas {
         display: block;
-        image-rendering: pixelated;
+        image-rendering: auto;
       }
       /* nick prima di giocare: --u = un pixel del gioco in px CSS */
       .nick {
@@ -39,7 +39,7 @@
         width: min(calc(220 * var(--u)), 92vw);
         display: grid;
         gap: calc(5 * var(--u));
-        font: calc(8 * var(--u)) / 1.4 "Press Start 2P", monospace;
+        font: calc(11 * var(--u)) / 1.3 "Lilita One", sans-serif;
         color: #e6e0ff;
         text-align: center;
         -webkit-user-select: text;
@@ -50,29 +50,33 @@
         display: none;
       }
       .nick label {
-        color: #ff2bd6;
-        text-shadow: 2px 0 #00e5ff;
+        color: #fff;
+        font-family: "Permanent Marker", cursive;
+        font-size: calc(13 * var(--u));
+        -webkit-text-stroke: calc(1.5 * var(--u)) #1b1020;
+        paint-order: stroke fill;
+        text-shadow: calc(2 * var(--u)) calc(2 * var(--u)) 0 #ff3d8b;
       }
       .nick input,
       .nick button {
         font: inherit;
-        border-radius: 0;
-        border: calc(2 * var(--u)) solid #00e5ff;
-        background: #0a0014;
-        color: #fff;
+        border-radius: calc(8 * var(--u));
+        border: calc(2 * var(--u)) solid #1b1020;
+        background: #fff;
+        color: #1b1020;
         padding: calc(5 * var(--u)) calc(6 * var(--u));
       }
       .nick input {
         text-align: center;
-        font-size: max(16px, calc(8 * var(--u)));
+        font-size: max(16px, calc(11 * var(--u)));
         min-width: 0;
       }
       .nick input::placeholder {
-        color: #6c5f92;
+        color: #a99cb8;
       }
       .nick input:focus,
       .nick button:focus-visible {
-        outline: calc(2 * var(--u)) solid #b6ff00;
+        outline: calc(2 * var(--u)) solid #ffd60a;
         outline-offset: 0;
       }
       .nick .row {
@@ -85,17 +89,18 @@
         min-height: 44px;
       }
       .nick button[type="submit"] {
-        background: #ff2bd6;
-        border-color: #ff2bd6;
-        box-shadow: calc(3 * var(--u)) calc(3 * var(--u)) 0 #00e5ff;
+        background: #ff3d8b;
+        color: #fff;
+        box-shadow: 0 calc(3 * var(--u)) 0 #1b1020;
       }
       .nick button[type="button"] {
-        color: #a89cc8;
-        border-color: #3a2f5c;
+        color: #1b1020;
+        background: #ffd60a;
+        box-shadow: 0 calc(3 * var(--u)) 0 #1b1020;
       }
       .nick small {
-        font-size: calc(6 * var(--u));
-        color: #a89cc8;
+        font-size: calc(8 * var(--u));
+        color: #fff;
         line-height: 1.6;
       }
     </style>

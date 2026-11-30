@@ -3,8 +3,11 @@
 Giorno 1/31 di "Videogiochi della mia infanzia". Platform verticale a tema AI: sali i piani (bolle di chat),
 più corri più salti, combo saltando 2+ piani di fila, rimbalzo sui muri. Ogni 100 piani un livello di hype
 (PROMPT, CHATBOT, COPILOT, AGENTI, AGI (FORSE), OLTRE L'HYPE). Power-up GPU, piattaforme "allucinazione" che
-spariscono dal piano 150. Pixel art: tile CC0 di Kenney (Pixel Platformer + Industrial Expansion, `public/kenney`, licenza inclusa), personaggio di Davide 16x24 disegnato in `src/sprite.ts`. Musica ed effetti generati con Web Audio, nessun asset esterno tranne le tile
-e i font Google.
+spariscono dal piano 150. Grafica "art toy" piatta e matta (riferimento in
+`art/raw/ref`): eroe-Davide, monete, GPU, campanella, casse e mostriciattoli generati con Codex image_gen
+(`art/raw/gen.sh`, prompt nello script), scontornati in `public/art` da `tools/art.sh`; bolle-piattaforme, muri e
+sfondi disegnati nel codice. Il canvas è a piena risoluzione con lo smussamento (tetto ~2,2 Mpx, `src/art.ts`).
+Font Lilita One e Permanent Marker (Google). Musica ed effetti generati con Web Audio.
 
 ```sh
 bun run build   # dist/

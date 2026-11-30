@@ -2,3 +2,6 @@ node_modules
 dist
 *.zip
 itch/out/
+art/cut/
+art/raw/ref/
+art/raw/log-*.txt

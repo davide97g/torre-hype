@@ -1,13 +1,13 @@
 import { beat, initAudio, isMuted, setIntensity, sfx, startMusic, stopMusic, toggleMute } from "./audio";
 import { board, player, setNick, submit, type Board } from "./scores";
-import { buildSprites, FRAMES, SPRITE_H, SPRITE_W, type FrameName } from "./sprite";
+import { A, put, setRes, wOf, type FrameName, type Img } from "./art";
 
-// Tutto è disegnato su un buffer a bassa risoluzione (pixel di gioco), poi ingrandito senza smussare.
-// La larghezza del buffer segue quella dello schermo: la torre si allarga fino ai bordi.
-// Mood: discoteca underground, neon, graffiti, tutto che pompa a tempo.
+// Il gioco ragiona in pixel di gioco (VW x VH, la larghezza segue lo schermo: la torre si allarga fino ai bordi)
+// e disegna direttamente sul canvas a piena risoluzione (scala R) con lo smussamento acceso.
+// Stile: art toy piatto e matto (riferimento art/raw/ref), tutto colorato e che pompa a tempo.
 
 // ---------- costanti di gioco (in pixel di gioco) ----------
-const TS = 18; // tile Kenney
+const TS = 18; // misura di un "tile" (larghezze delle piattaforme e dei muri)
 const FS = 60; // distanza tra i piani (≈ 6,5–7 piani visibili)
 const GRAV = 2700; // salto piccolo ≈ 0,5 s in aria
 const ACC_GROUND = 1080; // da fermo a velocità massima ≈ 0,5 s
@@ -16,62 +16,35 @@ const MAX_VX = 430;
 const TURN = 2.4; // inversione ≈ 0,17 s
 const FRICTION = 3300; // frenata corta ≈ 0,13 s (sul ghiaccio dell'AGI molto meno)
 const PW = 18; // larghezza collisioni del giocatore
-const ZOOM = 2; // il personaggio è disegnato al doppio
-const PH = SPRITE_H * ZOOM;
-const FONT = "'Press Start 2P', monospace";
+const PH = 48; // altezza del giocatore
+const HERO_K = 54 / 208; // pixel di gioco per pixel dello sprite (tutte le pose alla stessa scala)
+const FONT = "'Lilita One', sans-serif";
+const MARKER = "'Permanent Marker', cursive";
+const FK = 1.45; // le misure dei testi erano in Press Start 2P: Lilita One va ingrandito
+const INK = "#1b1020"; // contorni
 
-const NEON = ["#ff2bd6", "#22f3ff", "#b6ff00", "#ffe600", "#ff7a00", "#9d4dff"];
+const NEON = ["#ff3d8b", "#1fb6ff", "#7ed321", "#ffd60a", "#ff7a1a", "#8a5cff"];
 const hue = (h: number, l = 60) => `hsl(${((h % 360) + 360) % 360} 100% ${l}%)`;
 
-// ---------- immagini ----------
-function img(src: string) {
-  const i = new Image();
-  i.src = src;
-  return i;
-}
-const SHEET = {
-  tiles: { img: img("./kenney/tiles.png"), cols: 20, ts: 18 },
-  ind: { img: img("./kenney/industrial.png"), cols: 16, ts: 18 },
-  bg: { img: img("./kenney/backgrounds.png"), cols: 8, ts: 24 },
-};
-type SheetName = keyof typeof SHEET;
-type TileRef = [SheetName, number];
-
-const sprites = buildSprites();
-// sagome colorate del personaggio per le scie
+// sagome colorate del personaggio per le scie (tinte in cache da put)
 const TRAIL_COLORS = NEON;
-const silhouettes = {} as Record<FrameName, HTMLCanvasElement[][]>;
-for (const f of Object.keys(FRAMES) as FrameName[]) {
-  silhouettes[f] = TRAIL_COLORS.map((col) =>
-    sprites[f].map((src) => {
-      const c = document.createElement("canvas");
-      c.width = SPRITE_W;
-      c.height = SPRITE_H;
-      const x = c.getContext("2d")!;
-      x.drawImage(src, 0, 0);
-      x.globalCompositeOperation = "source-in";
-      x.fillStyle = col;
-      x.fillRect(0, 0, SPRITE_W, SPRITE_H);
-      return c;
-    }),
-  );
-}
 
 // Ogni 100 piani si sale di un livello di hype: cambia materiale e colore della serata.
 type Zone = {
   name: string;
-  plat: [TileRef, TileRef, TileRef];
-  wall: TileRef;
-  hue: number; // tinta dominante delle luci
+  plat: string; // colore delle bolle-piattaforma
+  wall: string; // colore dei muri
+  sky: [string, string]; // cielo, alto e basso
+  hue: number; // tinta dominante di luci e scritte
   conveyor?: number;
 };
 const ZONES: Zone[] = [
-  { name: "PROMPT", plat: [["tiles", 1], ["tiles", 2], ["tiles", 3]], wall: ["tiles", 121], hue: 300 },
-  { name: "CHATBOT", plat: [["tiles", 41], ["tiles", 42], ["tiles", 43]], wall: ["tiles", 4], hue: 190 },
-  { name: "COPILOT", plat: [["ind", 4], ["ind", 5], ["ind", 6]], wall: ["ind", 52], hue: 25 },
-  { name: "AGENTI", plat: [["ind", 100], ["ind", 101], ["ind", 102]], wall: ["ind", 36], hue: 60, conveyor: 80 },
-  { name: "AGI (FORSE)", plat: [["tiles", 81], ["tiles", 82], ["tiles", 83]], wall: ["tiles", 141], hue: 160 },
-  { name: "OLTRE L'HYPE", plat: [["tiles", 12], ["tiles", 13], ["tiles", 15]], wall: ["ind", 75], hue: 0 },
+  { name: "PROMPT", plat: "#ff5fa2", wall: "#7b3fe4", sky: ["#ffd6ea", "#ff8fc6"], hue: 320 },
+  { name: "CHATBOT", plat: "#f4f7ff", wall: "#1f6fff", sky: ["#c8eeff", "#5cbcff"], hue: 200 },
+  { name: "COPILOT", plat: "#ff8a1f", wall: "#22a04a", sky: ["#fff3c2", "#ffbe5c"], hue: 30 },
+  { name: "AGENTI", plat: "#ffd21f", wall: "#e2324a", sky: ["#e2ffc0", "#8fdc4e"], hue: 75, conveyor: 80 },
+  { name: "AGI (FORSE)", plat: "#c9f6ff", wall: "#3a3fb8", sky: ["#e6deff", "#9d8cff"], hue: 250 },
+  { name: "OLTRE L'HYPE", plat: "#ff3b3b", wall: "#1b1020", sky: ["#2d0b45", "#ff4f7b"], hue: 340 },
 ];
 const zoneOf = (n: number) => ZONES[Math.min(Math.floor(n / 100), ZONES.length - 1)];
 
@@ -89,17 +62,16 @@ const TAGS = ["HYPE", "AI 4EVER", "GG", "TOKEN", "YOLO", "10X", "PROMPT", "BRO",
 
 // ---------- canvas ----------
 const canvas = document.getElementById("game") as HTMLCanvasElement;
-const out = canvas.getContext("2d")!;
-const buf = document.createElement("canvas");
-const g = buf.getContext("2d")!;
+const g = canvas.getContext("2d")!;
 
 let VW = 320;
 let VH = 300;
 let PX = 3;
+let R = 2; // pixel del canvas per pixel di gioco
 let WALL = 18;
 let LEFT = 18;
 let RIGHT = 302;
-let overlay: HTMLCanvasElement; // scanline + vignettatura, calcolate una volta
+let overlay: HTMLCanvasElement; // vignettatura leggera, calcolata una volta
 
 function layout() {
   const w = window.innerWidth;
@@ -110,20 +82,17 @@ function layout() {
   WALL = VW > 300 ? TS * 2 : TS;
   LEFT = WALL;
   RIGHT = VW - WALL;
-  buf.width = VW;
-  buf.height = VH;
-  g.imageSmoothingEnabled = false;
   overlay = document.createElement("canvas");
-  overlay.width = VW;
-  overlay.height = VH;
+  overlay.width = Math.ceil(VW / 4);
+  overlay.height = Math.ceil(VH / 4);
   const o = overlay.getContext("2d")!;
-  o.fillStyle = "rgba(0,0,0,0.16)";
-  for (let y = 0; y < VH; y += 2) o.fillRect(0, y, VW, 1);
-  const v = o.createRadialGradient(VW / 2, VH / 2, Math.min(VW, VH) * 0.35, VW / 2, VH / 2, Math.max(VW, VH) * 0.75);
-  v.addColorStop(0, "rgba(0,0,0,0)");
-  v.addColorStop(1, "rgba(0,0,0,0.55)");
+  const ow = overlay.width;
+  const oh = overlay.height;
+  const v = o.createRadialGradient(ow / 2, oh / 2, Math.min(ow, oh) * 0.4, ow / 2, oh / 2, Math.max(ow, oh) * 0.75);
+  v.addColorStop(0, "rgba(27,16,32,0)");
+  v.addColorStop(1, "rgba(27,16,32,0.35)");
   o.fillStyle = v;
-  o.fillRect(0, 0, VW, VH);
+  o.fillRect(0, 0, ow, oh);
 }
 
 function fitCanvas() {
@@ -133,9 +102,12 @@ function fitCanvas() {
   canvas.style.height = `${VH * s}px`;
   nickForm.style.setProperty("--u", `${s}px`);
   formY = -1;
-  canvas.width = Math.round(VW * s * dpr);
-  canvas.height = Math.round(VH * s * dpr);
-  out.imageSmoothingEnabled = false;
+  // tetto di ~2,2 milioni di pixel: sui Retina grandi il CSS ingrandisce il resto
+  const cap = Math.min(1, Math.sqrt(2.2e6 / (VW * s * dpr * VH * s * dpr)));
+  R = s * dpr * cap;
+  canvas.width = Math.round(VW * R);
+  canvas.height = Math.round(VH * R);
+  setRes(R);
 }
 window.addEventListener("resize", () => {
   if (state === "title") {
@@ -453,7 +425,7 @@ function burst(x: number, y: number, colors: string[] | string, count: number, s
 }
 function dust(x: number, y: number, dir: number, n = 5) {
   for (let i = 0; i < n; i++)
-    particles.push({ x: x + rand(-4, 4), y: y - rand(0, 3), vx: -dir * rand(20, 70), vy: -rand(10, 40), life: 0, max: rand(0.25, 0.45), color: "#d8d0ff", size: 2, grav: 60 });
+    particles.push({ x: x + rand(-4, 4), y: y - rand(0, 3), vx: -dir * rand(20, 70), vy: -rand(10, 40), life: 0, max: rand(0.25, 0.45), color: "#ffffff", size: 2, grav: 60 });
 }
 
 function endCombo() {
@@ -557,7 +529,7 @@ function update(dt: number) {
     if (wallKick > 1) {
       bounceTimer = 0;
       burst(p.x, p.y - PH / 2, NEON, 18, 180, 300);
-      rings.push({ x: p.x, y: p.y - PH / 2, t: 0, color: "#ff2bd6" });
+      rings.push({ x: p.x, y: p.y - PH / 2, t: 0, color: "#ff3d8b" });
     }
     p.ground = false;
     p.coyote = 0;
@@ -597,8 +569,8 @@ function update(dt: number) {
       p.sx = 0.6;
       p.sy = 1.2;
       sfx.bounce();
-      burst(p.x + side * 8, p.y - PH / 2, ["#ffffff", "#22f3ff", "#ff2bd6"], 12, 150, 200);
-      rings.push({ x: p.x + side * 8, y: p.y - PH / 2, t: 0, color: "#22f3ff" });
+      burst(p.x + side * 8, p.y - PH / 2, ["#ffffff", "#1fb6ff", "#ff3d8b"], 12, 150, 200);
+      rings.push({ x: p.x + side * 8, y: p.y - PH / 2, t: 0, color: "#1fb6ff" });
       shake = Math.max(shake, 0.12);
     } else p.vx = 0;
   }
@@ -625,11 +597,11 @@ function update(dt: number) {
           pl.gpu = false;
           gpuTimer = 6;
           sfx.gpu();
-          burst(p.x, p.y - PH / 2, ["#22f3ff", "#ffffff", "#9d4dff"], 40, 220, 200, 3);
-          rings.push({ x: p.x, y: p.y - PH / 2, t: 0, color: "#22f3ff" });
+          burst(p.x, p.y - PH / 2, ["#1fb6ff", "#ffffff", "#8a5cff"], 40, 220, 200, 3);
+          rings.push({ x: p.x, y: p.y - PH / 2, t: 0, color: "#1fb6ff" });
           popups.push({ text: "GPU!", sub: "SALTI POTENZIATI", t: 0, hue: 190, big: false });
           flash = 0.2;
-          flashColor = "#22f3ff";
+          flashColor = "#1fb6ff";
         }
         break;
       }
@@ -646,7 +618,7 @@ function update(dt: number) {
         coins++;
         score += 5;
         sfx.land();
-        burst(cx, cy, ["#ffe600", "#ffffff"], 8, 80, 300);
+        burst(cx, cy, ["#ffd60a", "#ffffff"], 8, 80, 300);
         return false;
       }
       return true;
@@ -669,7 +641,7 @@ function update(dt: number) {
   }
   // fiamme dai piedi in combo
   if (combo.jumps >= 2 && Math.random() < 0.7)
-    particles.push({ x: p.x + rand(-6, 6), y: p.y - rand(0, 8), vx: rand(-20, 20), vy: rand(20, 60), life: 0, max: rand(0.2, 0.4), color: pick(["#ff7a00", "#ffe600", "#ff2b4a"]), size: 3, grav: -100 });
+    particles.push({ x: p.x + rand(-6, 6), y: p.y - rand(0, 8), vx: rand(-20, 20), vy: rand(20, 60), life: 0, max: rand(0.2, 0.4), color: pick(["#ff7a00", "#ffd60a", "#ff2b4a"]), size: 3, grav: -100 });
 
   if (combo.jumps > 0) {
     combo.timer -= dt;
@@ -782,63 +754,56 @@ function land(pl: Plat, fallSpeed: number) {
 }
 
 // ---------- draw helpers ----------
-function tile([sheet, idx]: TileRef, x: number, y: number) {
-  const s = SHEET[sheet];
-  if (!s.img.complete) return;
-  const sx = (idx % s.cols) * s.ts;
-  const sy = Math.floor(idx / s.cols) * s.ts;
-  g.drawImage(s.img, sx, sy, s.ts, s.ts, Math.round(x), Math.round(y), s.ts, s.ts);
-}
+const fontFor = (size: number) => (size >= 16 ? `${size * 1.3}px ${MARKER}` : `${size * FK}px ${FONT}`);
 
-function text(str: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = "left", outline = "#0a0014") {
-  g.font = `${size}px ${FONT}`;
+// testo da cartoon: contorno scuro spesso, ombra piena sotto
+function text(str: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = "left", outline = INK) {
+  g.font = fontFor(size);
   g.textAlign = align;
   g.textBaseline = "top";
+  g.lineJoin = "round";
+  const lw = Math.max(2.2, size * 0.42);
+  g.lineWidth = lw;
+  g.strokeStyle = outline;
+  g.strokeText(str, x, y + lw * 0.45);
   g.fillStyle = outline;
-  const o = size >= 16 ? 2 : 1;
-  for (const [dx, dy] of [[-o, 0], [o, 0], [0, -o], [0, o], [o, o], [-o, o], [o, -o], [-o, -o], [o + 1, o + 1]])
-    g.fillText(str, Math.round(x) + dx, Math.round(y) + dy);
+  g.fillText(str, x, y + lw * 0.45);
+  g.strokeText(str, x, y);
   g.fillStyle = color;
-  g.fillText(str, Math.round(x), Math.round(y));
+  g.fillText(str, x, y);
 }
 
-// testo con aberrazione cromatica (rosso/ciano sfasati)
+// testo con una copia colorata sfalsata dietro (pop, al posto dell'aberrazione cromatica)
 function chromaText(str: string, x: number, y: number, size: number, color: string, spread = 2) {
-  g.font = `${size}px ${FONT}`;
-  g.textAlign = "center";
-  g.textBaseline = "top";
-  g.globalCompositeOperation = "lighter";
-  g.fillStyle = "rgba(255,0,80,0.8)";
-  g.fillText(str, Math.round(x - spread), Math.round(y));
-  g.fillStyle = "rgba(0,240,255,0.8)";
-  g.fillText(str, Math.round(x + spread), Math.round(y));
-  g.globalCompositeOperation = "source-over";
+  const d = Math.max(1, spread) * 0.9;
+  text(str, x + d, y + d, size, "#1fb6ff", "center");
+  text(str, x - d * 0.6, y - d * 0.4, size, "#ff3d8b", "center");
   text(str, x, y, size, color, "center");
 }
 
 // testo arcobaleno lettera per lettera, che ondeggia
 function rainbowText(str: string, x: number, y: number, size: number, h0: number, wave = 2) {
-  g.font = `${size}px ${FONT}`;
+  g.font = fontFor(size);
   const w = g.measureText(str).width;
   let cx = x - w / 2;
   for (let i = 0; i < str.length; i++) {
     const ch = str[i];
+    g.font = fontFor(size);
     const cw = g.measureText(ch).width;
     const dy = Math.sin(clock * 8 + i * 0.7) * wave;
-    text(ch, cx, y + dy, size, hue(h0 + i * 24 + clock * 200), "left");
+    text(ch, cx, y + dy, size, NEON[(i + Math.floor(h0 / 60)) % NEON.length], "left");
     cx += cw;
   }
 }
 
-// raggi da discoteca che ruotano dietro a qualcosa
+// raggi da festa che ruotano dietro a qualcosa
 function rays(x: number, y: number, r: number, count: number, h0: number, alpha: number) {
   g.save();
   g.translate(x, y);
   g.rotate(clock * 1.2);
-  g.globalCompositeOperation = "lighter";
   for (let i = 0; i < count; i++) {
     const a = (i / count) * Math.PI * 2;
-    g.fillStyle = hue(h0 + i * (360 / count), 55).replace(")", ` / ${alpha})`);
+    g.fillStyle = i % 2 ? `rgba(255,255,255,${alpha * 1.6})` : hue(h0 + i * (360 / count), 65).replace(")", ` / ${alpha * 1.4})`);
     g.beginPath();
     g.moveTo(0, 0);
     g.lineTo(Math.cos(a - 0.12) * r, Math.sin(a - 0.12) * r);
@@ -848,231 +813,337 @@ function rays(x: number, y: number, r: number, count: number, h0: number, alpha:
   g.restore();
 }
 
+function xMark(x: number, y: number, s: number) {
+  g.beginPath();
+  g.moveTo(x - s, y - s);
+  g.lineTo(x + s, y + s);
+  g.moveTo(x + s, y - s);
+  g.lineTo(x - s, y + s);
+  g.stroke();
+}
+
 // ---------- draw: sfondo ----------
 function drawBackground() {
   const z = zoneOf(Math.max(0, Math.floor(-(camY + VH / 2) / FS)));
-  const b = beat();
-  const pump = Math.pow(1 - b, 3); // picco sul beat
-  // cielo notturno
+  const pump = Math.pow(1 - beat(), 3); // picco sul beat
   const grad = g.createLinearGradient(0, 0, 0, VH);
-  grad.addColorStop(0, `hsl(${z.hue + 250} 70% 6%)`);
-  grad.addColorStop(0.6, `hsl(${z.hue + 280} 75% 12%)`);
-  grad.addColorStop(1, `hsl(${z.hue} 80% ${16 + pump * 6}%)`);
+  grad.addColorStop(0, z.sky[0]);
+  grad.addColorStop(1, z.sky[1]);
   g.fillStyle = grad;
   g.fillRect(0, 0, VW, VH);
 
-  // stelle che brillano (parallasse lenta)
-  for (let i = 0; i < 70; i++) {
+  // pois giganti in parallasse lenta, che pulsano sul beat
+  const dot = 46;
+  const offY = ((-camY * 0.2) % dot + dot) % dot;
+  g.fillStyle = "rgba(255,255,255,0.22)";
+  for (let row = -1; row < VH / dot + 1; row++) {
+    for (let col = -1; col < VW / dot + 1; col++) {
+      const x = col * dot + (row % 2 ? dot / 2 : 0);
+      const y = row * dot + offY;
+      g.beginPath();
+      g.arc(x, y, 6 + pump * 2.5, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+
+  // coriandoli: cerchietti, X e trattini che girano
+  g.lineCap = "round";
+  for (let i = 0; i < 46; i++) {
     const sx = hash(i) * VW;
     const sy = ((((hash(i + 99) * (VH + 200) - camY * 0.15) % (VH + 200)) + VH + 200) % (VH + 200)) - 100;
-    const tw = Math.sin(clock * (2 + hash(i + 7) * 4) + i) > 0.6;
-    g.fillStyle = tw ? "#ffffff" : "rgba(255,255,255,0.35)";
-    g.fillRect(Math.round(sx), Math.round(sy), tw && hash(i + 3) > 0.7 ? 2 : 1, 1);
-  }
-
-  // fasci di luce da discoteca dal basso
-  g.save();
-  g.globalCompositeOperation = "lighter";
-  for (let i = 0; i < 4; i++) {
-    const baseX = (i + 0.5) * (VW / 4);
-    const ang = Math.sin(clock * (0.6 + i * 0.17) + i * 2) * 0.6 - Math.PI / 2;
-    const len = VH * 1.3;
-    const spread = 0.09;
-    const col = hue(z.hue + i * 90 + clock * 30, 55);
-    g.fillStyle = col.replace(")", ` / ${0.07 + pump * 0.06})`);
-    g.beginPath();
-    g.moveTo(baseX, VH + 10);
-    g.lineTo(baseX + Math.cos(ang - spread) * len, VH + Math.sin(ang - spread) * len);
-    g.lineTo(baseX + Math.cos(ang + spread) * len, VH + Math.sin(ang + spread) * len);
-    g.fill();
-  }
-  g.restore();
-
-  // griglia synth in prospettiva che scorre (vicino al piano terra), poi solo linee orizzontali
-  const gy = Math.round(-camY * 0.6 + VH * 0.62);
-  if (gy < VH) {
-    g.strokeStyle = hue(z.hue + 300, 60).replace(")", " / 0.55)");
-    g.lineWidth = 1;
-    for (let i = 0; i < 10; i++) {
-      const t = (i + ((clock * 2) % 1)) / 10;
-      const y = gy + Math.pow(t, 2) * (VH - gy + 40);
-      g.beginPath();
-      g.moveTo(0, Math.round(y) + 0.5);
-      g.lineTo(VW, Math.round(y) + 0.5);
-      g.stroke();
-    }
-    for (let i = -12; i <= 12; i++) {
-      g.beginPath();
-      g.moveTo(VW / 2 + i * 8, gy);
-      g.lineTo(VW / 2 + i * 70, VH + 40);
-      g.stroke();
-    }
-    // sole al tramonto a strisce
-    const sr = Math.min(VW, VH) * 0.22;
-    const sg = g.createLinearGradient(0, gy - sr * 2, 0, gy);
-    sg.addColorStop(0, "#ffe600");
-    sg.addColorStop(1, "#ff2bd6");
-    g.fillStyle = sg;
+    const col = NEON[i % NEON.length];
+    const kind = i % 3;
     g.save();
-    g.beginPath();
-    g.rect(0, gy - sr * 2, VW, sr * 2);
-    g.clip();
-    g.beginPath();
-    g.arc(VW / 2, gy, sr * 1.4, Math.PI, 0);
-    g.fill();
-    g.fillStyle = `hsl(${z.hue + 280} 75% 12%)`;
-    for (let k = 0; k < 6; k++) g.fillRect(0, gy - k * k * 2.2 - 3, VW, 1 + k * 0.6);
+    g.translate(sx, sy);
+    g.rotate(clock * (hash(i + 5) - 0.5) * 4 + i);
+    g.fillStyle = col;
+    g.strokeStyle = col;
+    g.lineWidth = 2;
+    if (kind === 0) {
+      g.beginPath();
+      g.arc(0, 0, 2.2, 0, Math.PI * 2);
+      g.fill();
+    } else if (kind === 1) xMark(0, 0, 2.5);
+    else {
+      g.beginPath();
+      g.moveTo(-3.5, 0);
+      g.lineTo(3.5, 0);
+      g.stroke();
+    }
     g.restore();
   }
 
-  // graffiti e insegne fluttuanti in parallasse
-  const seg = 140;
-  const par = 0.55;
+  // collina e sole al piano terra
+  const gy = Math.round(-camY * 0.6 + VH * 0.62);
+  if (gy < VH + 60) {
+    const sr = Math.min(VW, VH) * 0.085;
+    const sx = RIGHT - sr * 2.2;
+    const sy = gy - sr * 1.1;
+    g.save();
+    g.translate(sx, sy);
+    g.rotate(clock * 0.4);
+    g.fillStyle = "#ffd60a";
+    g.strokeStyle = INK;
+    g.lineWidth = 2.5;
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      g.beginPath();
+      g.moveTo(Math.cos(a - 0.13) * sr * 1.05, Math.sin(a - 0.13) * sr * 1.05);
+      g.lineTo(Math.cos(a) * sr * (1.45 + pump * 0.12), Math.sin(a) * sr * (1.45 + pump * 0.12));
+      g.lineTo(Math.cos(a + 0.13) * sr * 1.05, Math.sin(a + 0.13) * sr * 1.05);
+      g.fill();
+      g.stroke();
+    }
+    g.restore();
+    g.fillStyle = "#ffd60a";
+    g.strokeStyle = INK;
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.arc(sx, sy, sr, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    // faccia matta del sole: occhioni e bocca a zigzag
+    for (const [ex, er] of [[-0.38, 0.27], [0.36, 0.22]] as const) {
+      g.fillStyle = "#fff";
+      g.beginPath();
+      g.arc(sx + ex * sr, sy - sr * 0.15, er * sr, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      g.fillStyle = INK;
+      g.beginPath();
+      g.arc(sx + ex * sr + Math.sin(clock * 2) * er * sr * 0.4, sy - sr * 0.1, er * sr * 0.45, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.fillStyle = "#e8283c";
+    g.beginPath();
+    g.ellipse(sx, sy + sr * 0.42, sr * 0.3, sr * (0.2 + pump * 0.08), 0, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    // collina verde a gobbe con i puntini
+    g.fillStyle = "#7ed321";
+    g.beginPath();
+    g.moveTo(-10, VH + 80);
+    g.lineTo(-10, gy + 10);
+    const bumps = Math.max(3, Math.round(VW / 90));
+    for (let k = 0; k < bumps; k++) {
+      const x0 = -10 + (k / bumps) * (VW + 20);
+      const x1 = -10 + ((k + 1) / bumps) * (VW + 20);
+      g.quadraticCurveTo((x0 + x1) / 2, gy - 22 - (k % 2) * 12, x1, gy + 10);
+    }
+    g.lineTo(VW + 10, VH + 80);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.fillStyle = "rgba(27,16,32,0.18)";
+    for (let k = 0; k < 40; k++) {
+      g.beginPath();
+      g.arc(hash(k + 40) * VW, gy + 8 + hash(k + 80) * 80, 1.6, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+
+  // mostriciattoli e scritte che fluttuano in parallasse
+  const seg = 120;
+  const par = 0.45;
   const first = Math.floor((camY * par) / seg) - 1;
   for (let s = first; s < first + Math.ceil(VH / seg) + 3; s++) {
-    if (s > 2) continue; // solo sopra il piano terra
-    const h1 = hash(s * 3.1);
-    const word = TAGS[Math.floor(hash(s * 7.7) * TAGS.length)];
-    const y = s * seg - camY * par + h1 * 40;
-    const x = LEFT + 10 + hash(s * 5.3) * Math.max(10, RIGHT - LEFT - 120);
-    const col = NEON[Math.floor(hash(s * 2.2) * NEON.length)];
-    const flicker = Math.sin(clock * 20 + s) > -0.85;
-    g.save();
-    g.translate(Math.round(x), Math.round(y));
-    g.rotate((hash(s * 9.1) - 0.5) * 0.3);
-    g.globalAlpha = flicker ? 0.28 : 0.1;
-    g.font = `${hash(s) > 0.5 ? 16 : 8}px ${FONT}`;
-    g.textBaseline = "top";
-    g.fillStyle = col;
-    g.fillText(word, 0, 0);
-    // colature di vernice
-    const w = g.measureText(word).width;
-    for (let d = 0; d < 4; d++) {
-      const dx = hash(s * 11 + d) * w;
-      g.fillRect(Math.round(dx), 10, 1, 3 + Math.floor(hash(s * 13 + d) * 10));
+    if (s > 1) continue; // solo sopra il piano terra
+    const y = s * seg - camY * par + hash(s * 3.1) * 40;
+    const span = Math.max(10, RIGHT - LEFT - 70);
+    const x = LEFT + 35 + hash(s * 5.3) * span;
+    if (hash(s * 1.7) < 0.6) {
+      const cr = A.critters[Math.floor(hash(s * 7.7) * A.critters.length)];
+      const h = 26 + hash(s * 4.4) * 16;
+      const bob = Math.sin(clock * 2 + s) * 4;
+      put(g, cr, x, y + bob, h, { rot: Math.sin(clock * 1.5 + s * 2) * 0.15, flip: hash(s * 9.9) < 0.5, sy: 1 + pump * 0.06, alpha: 0.55 });
+    } else {
+      const word = TAGS[Math.floor(hash(s * 7.7) * TAGS.length)];
+      g.save();
+      g.translate(Math.round(x - 30), Math.round(y));
+      g.rotate((hash(s * 9.1) - 0.5) * 0.35);
+      g.globalAlpha = 0.4;
+      g.font = `${hash(s) > 0.5 ? 22 : 14}px ${MARKER}`;
+      g.textBaseline = "top";
+      g.fillStyle = "#ffffff";
+      g.fillText(word, 0, 0);
+      g.restore();
     }
-    g.restore();
   }
 }
 
 function drawWalls() {
   const z = zoneOf(p.floor);
-  const b = beat();
-  const pump = Math.pow(1 - b, 3);
-  const start = Math.floor(camY / TS) * TS;
-  for (let y = start; y < camY + VH + TS; y += TS) {
-    for (let c = 0; c < WALL / TS; c++) {
-      tile(z.wall, c * TS, y - camY);
-      tile(z.wall, RIGHT + c * TS, y - camY);
-    }
-  }
-  // velo scuro colorato sopra i muri
-  g.fillStyle = `hsl(${z.hue + 260} 60% 8% / 0.55)`;
+  const pump = Math.pow(1 - beat(), 3);
+  g.fillStyle = z.wall;
   g.fillRect(0, 0, LEFT, VH);
   g.fillRect(RIGHT, 0, VW - RIGHT, VH);
-
-  // casse che pompano sul beat, una ogni ~160 px
-  const spk = 160;
+  // decori che scorrono: X, trattini e puntini chiari
+  g.strokeStyle = "rgba(255,255,255,0.28)";
+  g.fillStyle = "rgba(255,255,255,0.28)";
+  g.lineWidth = 2;
+  g.lineCap = "round";
+  const step = 26;
+  const y0 = Math.floor(camY / step) * step;
+  for (let yy = y0; yy < camY + VH + step; yy += step) {
+    const k = Math.round(yy / step);
+    for (const [a, b] of [[0, LEFT], [RIGHT, VW]]) {
+      const cx = (a + b) / 2;
+      const y = yy - camY;
+      const m = ((k % 3) + 3) % 3;
+      if (m === 0) xMark(cx, y, 3);
+      else if (m === 1) {
+        g.beginPath();
+        g.moveTo(cx - 4, y);
+        g.lineTo(cx + 4, y);
+        g.moveTo(cx - 4, y + 4);
+        g.lineTo(cx + 4, y + 4);
+        g.stroke();
+      } else {
+        g.beginPath();
+        g.arc(cx, y, 2, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  }
+  // casse con gli occhi che pompano sul beat
+  const spk = 170;
   const s0 = Math.floor(camY / spk) - 1;
+  const sh = Math.min(WALL * 1.15, 34);
   for (let s = s0; s < s0 + Math.ceil(VH / spk) + 3; s++) {
-    const y = s * spk - camY + 30;
-    for (const side of [0, 1]) {
-      const cx = side === 0 ? LEFT / 2 : RIGHT + (VW - RIGHT) / 2;
-      const r = Math.min(WALL / 2 - 3, 12);
-      g.fillStyle = "#111";
-      g.fillRect(Math.round(cx - r - 2), Math.round(y - r * 2 - 4), r * 2 + 4, r * 4 + 8);
-      g.fillStyle = "#333";
-      g.beginPath();
-      g.arc(cx, y - r, r * 0.45, 0, Math.PI * 2);
-      g.fill();
-      const rr = r * (0.75 + pump * 0.25);
-      g.fillStyle = "#222";
-      g.beginPath();
-      g.arc(cx, y + r * 0.8, rr, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = hue(z.hue + s * 40 + clock * 60, 55);
-      g.beginPath();
-      g.arc(cx, y + r * 0.8, rr * 0.35, 0, Math.PI * 2);
-      g.fill();
-    }
+    const y = s * spk - camY + 40;
+    put(g, A.speaker, LEFT / 2, y, sh, { sy: 1 + pump * 0.12, ay: 0.9 });
+    put(g, A.speaker, RIGHT + (VW - RIGHT) / 2, y + spk / 2, sh, { sy: 1 + pump * 0.12, ay: 0.9, flip: true });
   }
+  // bordo interno: contorno scuro e lucido
+  g.fillStyle = INK;
+  g.fillRect(LEFT - 3, 0, 3, VH);
+  g.fillRect(RIGHT, 0, 3, VH);
+  g.fillStyle = "rgba(255,255,255,0.35)";
+  g.fillRect(LEFT - 7, 0, 2, VH);
+  g.fillRect(RIGHT + 5, 0, 2, VH);
+}
 
-  // tubi al neon sul bordo interno, con luci che corrono
-  g.save();
-  g.globalCompositeOperation = "lighter";
-  for (const x of [LEFT - 2, RIGHT + 1]) {
-    g.fillStyle = hue(z.hue + clock * 40, 60).replace(")", ` / ${0.35 + pump * 0.4})`);
-    g.fillRect(x - 1, 0, 3, VH);
-    g.fillStyle = "#ffffff";
-    g.fillRect(x, 0, 1, VH);
-    for (let k = 0; k < 6; k++) {
-      const yy = ((clock * 260 + k * (VH / 6) + (x > VW / 2 ? VH / 12 : 0) - camY) % VH + VH) % VH;
-      g.fillStyle = NEON[k % NEON.length];
-      g.fillRect(x - 1, Math.round(yy), 3, 8);
-    }
+// una bolla di chat: piattaforma arrotondata con la codina, contorno spesso, ombra e riflesso
+function bubble(x: number, y: number, w: number, fill: string, dir: number, ghost = false) {
+  const h = TS - 3;
+  const tx = dir > 0 ? x + w - 12 : x + 12;
+  const path = () => {
+    g.beginPath();
+    g.roundRect(x + 1, y + 1, w - 2, h, 7);
+    g.moveTo(tx - 4, y + h);
+    g.lineTo(tx + dir * 7, y + h + 6);
+    g.lineTo(tx + 4, y + h);
+  };
+  g.lineJoin = "round";
+  if (!ghost) {
+    g.save();
+    g.translate(0, 3);
+    path();
+    g.fillStyle = "rgba(27,16,32,0.35)";
+    g.fill();
+    g.restore();
   }
+  path();
+  g.fillStyle = fill;
+  g.fill();
+  g.save();
+  g.clip();
+  g.fillStyle = "rgba(27,16,32,0.13)";
+  g.fillRect(x, y + h * 0.62, w, h);
   g.restore();
+  g.strokeStyle = INK;
+  g.lineWidth = 2;
+  if (ghost) g.setLineDash([4, 3]);
+  path();
+  g.stroke();
+  g.setLineDash([]);
+  // riflesso
+  g.strokeStyle = "rgba(255,255,255,0.85)";
+  g.lineCap = "round";
+  g.lineWidth = 2;
+  g.beginPath();
+  g.moveTo(x + 7, y + 4.5);
+  g.lineTo(x + Math.min(w * 0.35, 34), y + 4.5);
+  g.stroke();
 }
 
 function drawPlats() {
-  const b = beat();
-  const pump = Math.pow(1 - b, 3);
+  const pump = Math.pow(1 - beat(), 3);
   for (const pl of plats) {
     const y = floorY(pl.n) - camY;
     if (y < -40 || y > VH + 20) continue;
     const z = zoneOf(pl.n);
     const w = pl.tiles * TS;
+    const dir = pl.dir || 1;
     if (pl.glitch) {
       if (pl.gone > 0.6) continue;
       const vis = pl.gone > 0 ? Math.floor(pl.gone * 20) % 2 === 0 : Math.floor(clock * 6 + pl.n) % 5 !== 0;
       if (!vis) continue;
-      const j = Math.round(rand(-2, 2));
-      for (let i = 0; i < pl.tiles; i++) tile(["ind", i === 0 ? 87 : i === pl.tiles - 1 ? 90 : 88], pl.x + i * TS + j, y);
-      g.fillStyle = "rgba(255,0,80,0.3)";
-      g.fillRect(pl.x - 2, y, w, TS);
+      const j = rand(-2, 2);
+      g.globalAlpha = 0.45;
+      bubble(pl.x + j - 2, y, w, "#ff3d8b", dir, true);
+      bubble(pl.x + j + 2, y, w, "#1fb6ff", dir, true);
+      g.globalAlpha = 0.85;
+      bubble(pl.x + j, y, w, "rgba(255,255,255,0.7)", dir, true);
+      g.globalAlpha = 1;
+      text("?!", pl.x + w / 2 + j, y + 1, 7, "#ff3d8b", "center");
       continue;
     }
-    // alone al neon sotto la piattaforma
-    g.save();
-    g.globalCompositeOperation = "lighter";
-    const glow = hue(z.hue + pl.n * 25 + clock * 50, 55);
-    g.fillStyle = glow.replace(")", ` / ${0.18 + pump * 0.2})`);
-    g.fillRect(pl.x - 3, y + TS - 2, w + 6, 6);
-    g.fillStyle = glow.replace(")", " / 0.9)");
-    g.fillRect(pl.x + 2, y + TS, w - 4, 1);
-    g.restore();
-
-    let set = z.plat;
-    if (z.conveyor && pl.n % 100 !== 0 && Math.floor(clock * 8) % 2) set = [["ind", 84], ["ind", 85], ["ind", 86]];
-    for (let i = 0; i < pl.tiles; i++) tile(set[i === 0 ? 0 : i === pl.tiles - 1 ? 2 : 1], pl.x + i * TS, y);
+    bubble(pl.x, y, w, z.plat, dir);
+    // dentro la bolla: "..." che scrive, o le frecce del nastro negli AGENTI
+    if (z.conveyor && pl.n % 100 !== 0) {
+      g.strokeStyle = "rgba(27,16,32,0.35)";
+      g.lineWidth = 2;
+      const off = (clock * 30 * dir) % 12;
+      g.save();
+      g.beginPath();
+      g.rect(pl.x + 6, y, w - 12, TS);
+      g.clip();
+      for (let cx = pl.x - 12 + off; cx < pl.x + w + 12; cx += 12) {
+        g.beginPath();
+        g.moveTo(cx - 2 * dir, y + 5);
+        g.lineTo(cx + 2 * dir, y + 8.5);
+        g.lineTo(cx - 2 * dir, y + 12);
+        g.stroke();
+      }
+      g.restore();
+    } else if (pl.n % 100 !== 0 && w >= 54) {
+      g.fillStyle = "rgba(27,16,32,0.35)";
+      for (let k = -1; k <= 1; k++) {
+        const up = Math.max(0, Math.sin(clock * 6 - k * 0.9)) * 1.5;
+        g.beginPath();
+        g.arc(pl.x + w / 2 + k * 6, y + 9 - up, 1.7, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
     if (pl.flash > 0) {
-      g.fillStyle = `rgba(255,255,255,${pl.flash * 4})`;
-      g.fillRect(pl.x, y, w, TS);
+      g.fillStyle = `rgba(255,255,255,${Math.min(1, pl.flash * 4)})`;
+      g.beginPath();
+      g.roundRect(pl.x + 1, y + 1, w - 2, TS - 3, 7);
+      g.fill();
     }
     if (pl.n % 10 === 0) {
       if (pl.n % 100 === 0) {
-        rainbowText(pl.n === 0 ? "PIANO TERRA" : `PIANO ${pl.n} ${z.name}`, VW / 2, y + 5, 8, z.hue, 1);
+        rainbowText(pl.n === 0 ? "PIANO TERRA" : `PIANO ${pl.n} ${z.name}`, VW / 2, y + 1, 8, z.hue, 1);
       } else {
-        tile(["tiles", 86], pl.x + 2, y - TS);
-        text(String(pl.n), pl.x + 11, y - TS + 4, 8, "#ffe600", "center");
+        const sh = 26;
+        put(g, A.sign, pl.x + 11, y + 2, sh, { ay: 1, rot: Math.sin(clock * 3 + pl.n) * 0.06 });
+        text(String(pl.n), pl.x + 11, y + 2 - sh * 0.78, pl.n >= 100 ? 5 : 6, "#ff7a1a", "center", "#fff");
       }
     }
     if (pl.gpu) {
-      const bob = Math.round(Math.sin(clock * 4 + pl.n) * 2);
+      const bob = Math.sin(clock * 4 + pl.n) * 2;
       const gx = pl.x + w / 2;
-      g.save();
-      g.globalCompositeOperation = "lighter";
-      g.fillStyle = "rgba(34,243,255,0.25)";
+      g.fillStyle = `rgba(31,182,255,${0.25 + pump * 0.2})`;
       g.beginPath();
-      g.arc(gx, y - TS + 5 + bob, 14 + pump * 3, 0, Math.PI * 2);
+      g.arc(gx, y - 12 + bob, 15 + pump * 3, 0, Math.PI * 2);
       g.fill();
-      g.restore();
-      tile(["tiles", 67], gx - 9, y - TS - 4 + bob);
-      text("GPU", gx, y - TS - 15 + bob, 8, "#22f3ff", "center");
+      put(g, A.gpu, gx, y - 12 + bob, 20, { sy: 1 + pump * 0.1 });
+      text("GPU", gx, y - 34 + bob, 7, "#1fb6ff", "center");
     }
     for (const cx of pl.coins) {
-      const yy = y - TS - 2 + Math.round(Math.sin(clock * 5 + cx) * 2);
-      tile(["tiles", Math.floor(clock * 6 + cx) % 2 ? 151 : 152], cx - 9, yy);
+      const yy = y - 11 + Math.sin(clock * 5 + cx) * 2;
+      put(g, A.coin, cx, yy, 15, { sx: 0.75 + Math.abs(Math.cos(clock * 3 + cx)) * 0.25 });
     }
   }
 }
@@ -1083,69 +1154,72 @@ function playerFrame(): FrameName {
   return "idle";
 }
 
-function drawSprite(spr: HTMLCanvasElement, x: number, y: number, spin: number, sx: number, sy: number, scale = ZOOM) {
-  const w = SPRITE_W * scale;
-  const h = SPRITE_H * scale;
+// l'eroe con i piedi in (x, y): squash & stretch dal basso, rotazione attorno al centro
+function drawHero(frame: FrameName, x: number, y: number, spin: number, sx: number, sy: number, face: number, scale = 1, tint?: string) {
+  const im: Img = A.hero[frame];
+  const h = (im.naturalHeight || 208) * HERO_K * scale;
   g.save();
-  g.translate(Math.round(x), Math.round(y));
+  g.translate(x, y);
   g.scale(sx, sy);
   g.translate(0, -h / 2);
   if (spin) g.rotate(spin);
-  g.drawImage(spr, -w / 2, -h / 2, w, h);
+  put(g, im, 0, 0, h, { flip: face < 0, tint });
   g.restore();
 }
 
 function drawPlayer() {
-  // scie
-  g.save();
-  g.globalCompositeOperation = "lighter";
+  // scie colorate
   for (const gh of ghosts) {
-    g.globalAlpha = 0.55 * (1 - gh.t / 0.28);
-    drawSprite(silhouettes[gh.frame][gh.c][gh.face < 0 ? 1 : 0], gh.x, gh.y - camY, gh.spin, gh.sx, gh.sy);
+    g.globalAlpha = 0.45 * (1 - gh.t / 0.28);
+    drawHero(gh.frame, gh.x, gh.y - camY, gh.spin, gh.sx, gh.sy, gh.face, 1, TRAIL_COLORS[gh.c]);
   }
-  g.restore();
   g.globalAlpha = 1;
   // linee di velocità
   const speed = Math.abs(p.vx) / MAX_VX;
   if (speed > 0.7) {
-    g.fillStyle = "rgba(255,255,255,0.7)";
+    g.strokeStyle = "rgba(27,16,32,0.55)";
+    g.lineWidth = 1.6;
+    g.lineCap = "round";
     for (let i = 0; i < 4; i++) {
       const ly = p.y - camY - rand(6, PH - 6);
       const len = rand(10, 26) * speed;
-      g.fillRect(Math.round(p.x - Math.sign(p.vx) * rand(14, 30) - (p.vx > 0 ? len : 0)), Math.round(ly), Math.round(len), 1);
+      const lx = p.x - Math.sign(p.vx) * rand(16, 32) - (p.vx > 0 ? len : 0);
+      g.beginPath();
+      g.moveTo(lx, ly);
+      g.lineTo(lx + len, ly);
+      g.stroke();
     }
   }
   // alone GPU
   if (gpuTimer > 0) {
-    g.save();
-    g.globalCompositeOperation = "lighter";
-    g.fillStyle = `rgba(34,243,255,${0.18 + Math.sin(clock * 20) * 0.08})`;
+    g.fillStyle = `rgba(31,182,255,${0.3 + Math.sin(clock * 20) * 0.1})`;
     g.beginPath();
     g.arc(p.x, p.y - camY - PH / 2, PH * 0.75, 0, Math.PI * 2);
     g.fill();
-    g.restore();
+    g.strokeStyle = "#1fb6ff";
+    g.lineWidth = 2;
+    g.stroke();
   }
-  drawSprite(sprites[playerFrame()][p.face < 0 ? 1 : 0], p.x, p.y - camY, p.spin, p.sx, p.sy);
+  drawHero(playerFrame(), p.x, p.y - camY, p.spin, p.sx, p.sy, p.face);
 }
 
 function drawFx() {
   for (const q of particles) {
     if (q.life / q.max > 0.7 && Math.floor(q.life * 30) % 2) continue;
     g.fillStyle = q.color;
-    g.fillRect(Math.round(q.x), Math.round(q.y - camY), q.size, q.size);
+    g.beginPath();
+    g.arc(q.x, q.y - camY, q.size * 0.75, 0, Math.PI * 2);
+    g.fill();
   }
-  g.save();
-  g.globalCompositeOperation = "lighter";
   for (const r of rings) {
     const k = r.t / 0.5;
-    g.strokeStyle = r.color;
     g.globalAlpha = 1 - k;
-    g.lineWidth = 2;
+    g.lineWidth = 3;
+    g.strokeStyle = r.color;
     g.beginPath();
     g.ellipse(r.x, r.y - camY, 6 + k * 60, 3 + k * 26, 0, 0, Math.PI * 2);
     g.stroke();
   }
-  g.restore();
   g.globalAlpha = 1;
 }
 
@@ -1164,7 +1238,7 @@ function drawBell() {
   g.arc(bx, by, 15, 0, Math.PI * 2);
   g.stroke();
   if (!bellBroken) {
-    g.strokeStyle = k > 0.85 && Math.floor(clock * 8) % 2 ? "#ff2b4a" : ["#b6ff00", "#ffe600", "#ff7a00"][day] ?? "#ff2b4a";
+    g.strokeStyle = k > 0.85 && Math.floor(clock * 8) % 2 ? "#ff2b4a" : ["#7ed321", "#ffd60a", "#ff7a00"][day] ?? "#ff2b4a";
     g.beginPath();
     g.arc(bx, by, 15, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2);
     g.stroke();
@@ -1172,83 +1246,56 @@ function drawBell() {
   // la campanella che oscilla (più forte appena ha suonato, e trema quando sta per suonare)
   const tremble = running && !bellBroken && k > 0.85 ? Math.sin(clock * 40) * 0.08 : 0;
   const ang = Math.sin(clock * 12) * 0.55 * bellSwing + tremble;
-  g.save();
-  g.translate(Math.round(bx), Math.round(by - 9));
-  g.rotate(ang);
-  const gold = "#ffd23f";
-  const dark = "#b8860b";
-  g.fillStyle = dark;
-  g.fillRect(-1, -2, 3, 3); // gancio
   if (!bellBroken) {
-    // corpo
-    g.fillStyle = gold;
-    g.beginPath();
-    g.moveTo(-3, 1);
-    g.lineTo(3, 1);
-    g.quadraticCurveTo(7, 3, 7, 12);
-    g.lineTo(9, 15);
-    g.lineTo(-9, 15);
-    g.lineTo(-7, 12);
-    g.quadraticCurveTo(-7, 3, -3, 1);
-    g.fill();
-    g.fillStyle = "#fff3a8";
-    g.fillRect(-4, 4, 2, 6); // riflesso
-    g.fillStyle = dark;
-    g.fillRect(-9, 14, 18, 2); // bordo
-    // batacchio
-    g.fillStyle = "#8a5a00";
-    g.beginPath();
-    g.arc(Math.sin(clock * 12 + 1.2) * 3 * bellSwing, 17, 2, 0, Math.PI * 2);
-    g.fill();
+    put(g, A.bell, bx, by - 13, 26, { ay: 0.05, rot: ang });
     // crepe
-    g.strokeStyle = "#3a2000";
-    g.lineWidth = 1;
+    g.save();
+    g.translate(bx, by - 13);
+    g.rotate(ang);
+    g.strokeStyle = INK;
+    g.lineWidth = 1.4;
     if (day >= 1) {
       g.beginPath();
-      g.moveTo(2, 2);
-      g.lineTo(0, 6);
-      g.lineTo(3, 9);
-      g.lineTo(1, 14);
+      g.moveTo(3, 6);
+      g.lineTo(0, 11);
+      g.lineTo(4, 15);
+      g.lineTo(1, 21);
       g.stroke();
     }
     if (day >= 2) {
       g.beginPath();
-      g.moveTo(-5, 7);
-      g.lineTo(-2, 10);
-      g.lineTo(-4, 14);
-      g.moveTo(5, 5);
-      g.lineTo(7, 9);
+      g.moveTo(-7, 12);
+      g.lineTo(-3, 16);
+      g.lineTo(-6, 21);
+      g.moveTo(7, 9);
+      g.lineTo(9, 14);
       g.stroke();
     }
-  } else {
-    // resta solo un moncone storto
-    g.fillStyle = gold;
-    g.beginPath();
-    g.moveTo(-3, 1);
-    g.lineTo(3, 1);
-    g.lineTo(6, 6);
-    g.lineTo(2, 4);
-    g.lineTo(0, 8);
-    g.lineTo(-3, 5);
-    g.lineTo(-6, 7);
-    g.closePath();
-    g.fill();
-  }
-  g.restore();
+    g.restore();
+  } else put(g, A.bell, bx + 2, by + 2, 20, { rot: 2.5, tint: "rgba(60,50,70,0.55)" });
   text(bellBroken ? "ROTTA" : `G${Math.min(day + 1, 3)}/3`, bx + 21, by - 4, 8, bellBroken ? "#ff2b4a" : "#ffffff", "left");
 }
 
 function drawHud() {
   const z = zoneOf(p.floor);
   const pump = Math.pow(1 - beat(), 3);
-  g.fillStyle = "rgba(10,0,20,0.8)";
+  g.fillStyle = INK;
   g.fillRect(0, 0, VW, 26);
-  g.fillStyle = hue(z.hue + clock * 60, 55);
-  g.fillRect(0, 26, VW, 1);
+  // bordo a zigzag nel colore del livello
+  g.fillStyle = z.plat;
+  g.beginPath();
+  g.moveTo(0, 25);
+  for (let x = 0; x <= VW + 8; x += 8) {
+    g.lineTo(x + 4, 30);
+    g.lineTo(x + 8, 25);
+  }
+  g.lineTo(VW, 25);
+  g.closePath();
+  g.fill();
   text(`PIANO ${maxFloor}`, 6, 5, 8, "#ffffff");
-  text(`${score}`, VW - 6, 5, 8, "#ffe600", "right");
+  text(`${score}`, VW - 6, 5, 8, "#ffd60a", "right");
   rainbowText(z.name, VW / 2, 15, 8, z.hue, 0);
-  if (VW > 260) text(`$${coins}`, VW - 6, 15, 8, "#b6ff00", "right");
+  if (VW > 260) text(`$${coins}`, VW - 6, 15, 8, "#7ed321", "right");
   drawBell();
 
   if (combo.jumps > 0) {
@@ -1257,9 +1304,9 @@ function drawHud() {
     g.fillRect(6, 30, bw, 5);
     const fill = Math.round(bw * Math.max(0, combo.timer / 3));
     const cg = g.createLinearGradient(6, 0, 6 + bw, 0);
-    cg.addColorStop(0, "#ff2bd6");
-    cg.addColorStop(0.5, "#ffe600");
-    cg.addColorStop(1, "#22f3ff");
+    cg.addColorStop(0, "#ff3d8b");
+    cg.addColorStop(0.5, "#ffd60a");
+    cg.addColorStop(1, "#1fb6ff");
     g.fillStyle = cg;
     g.fillRect(6, 30, fill, 5);
     if (combo.jumps >= 2) {
@@ -1271,7 +1318,7 @@ function drawHud() {
       g.restore();
     }
   }
-  if (gpuTimer > 0) text(`GPU ${gpuTimer.toFixed(1)}`, LEFT + 4, VH - 12, 8, "#22f3ff");
+  if (gpuTimer > 0) text(`GPU ${gpuTimer.toFixed(1)}`, LEFT + 4, VH - 12, 8, "#1fb6ff");
 
   for (const pp of popups) {
     const k = pp.t / 1.8;
@@ -1318,13 +1365,13 @@ function drawWorld() {
 
 function drawTitle() {
   drawWorld();
-  g.fillStyle = "rgba(10,0,20,0.6)";
+  g.fillStyle = "rgba(27,16,32,0.38)";
   g.fillRect(0, 0, VW, VH);
   const cx = VW / 2;
   const big = VW >= 300 ? 24 : 16;
   rays(cx, VH * 0.36, Math.max(VW, VH), 16, clock * 80, 0.1);
   let y = Math.round(VH * (VH < 440 ? 0.04 : 0.1)); // sotto c'è il form del nick
-  chromaText("GIORNO 1/31", cx, y, 8, "#ffe600", 1);
+  chromaText("GIORNO 1/31", cx, y, 8, "#ffd60a", 1);
   y += 20;
   rainbowText("LA TORRE", cx, y, big, clock * 120, 3);
   y += big + 10;
@@ -1335,14 +1382,11 @@ function drawTitle() {
   const bob = state === "title" && b > 0 ? Math.pow(1 - b, 2) * 10 : Math.abs(Math.sin(clock * 5)) * 10;
   const frame: FrameName = Math.floor(clock * 4) % 2 ? "jump" : "run1";
   const face = Math.floor(clock * 2) % 2 ? 1 : -1;
-  g.save();
-  g.globalCompositeOperation = "lighter";
   g.globalAlpha = 0.5;
-  drawSprite(silhouettes[frame][Math.floor(clock * 10) % NEON.length][face < 0 ? 1 : 0], cx - 4, y + 72 - bob, 0, 1, 1, 3);
-  g.restore();
+  drawHero(frame, cx - 5, y + 82 - bob, 0, 1, 1, face, 1.5, NEON[Math.floor(clock * 10) % NEON.length]);
   g.globalAlpha = 1;
-  drawSprite(sprites[frame][face < 0 ? 1 : 0], cx, y + 72 - bob, 0, 1, 1, 3);
-  y += 84;
+  drawHero(frame, cx, y + 82 - bob, 0, 1, 1, face, 1.5);
+  y += 92;
   const lines = isTouch
     ? ["< > CORRI", "SALTA = SALTA", "PIU' CORRI, PIU' VOLI", "2+ PIANI = COMBO"]
     : VH < 400 // schermi bassi (embed itch 960x720): due righe in meno, il form del nick ci sta
@@ -1350,12 +1394,12 @@ function drawTitle() {
       : ["FRECCE: CORRI", "SPAZIO: SALTA", "PIU' CORRI, PIU' VOLI", "2+ PIANI = COMBO", "M AUDIO  P PAUSA"];
   lines.forEach((l, i) => text(l, cx, y + i * 13, 8, "#e6e0ff", "center"));
   y += lines.length * 13 + 10;
-  if (best > 0) text(`RECORD ${best}`, cx, y, 8, "#b6ff00", "center");
+  if (best > 0) text(`RECORD ${best}`, cx, y, 8, "#7ed321", "center");
   placeForm(y + (best > 0 ? 16 : 2));
 }
 
 function drawOver() {
-  g.fillStyle = "rgba(10,0,20,0.8)";
+  g.fillStyle = "rgba(27,16,32,0.8)";
   g.fillRect(0, 0, VW, VH);
   const cx = VW / 2;
   let y = Math.round(VH * 0.18);
@@ -1385,14 +1429,14 @@ function drawOver() {
 }
 
 function drawBoard(cx: number, y: number) {
-  chromaText("CLASSIFICA", cx, y, 8, "#ff2bd6", 1);
+  chromaText("CLASSIFICA", cx, y, 8, "#ff3d8b", 1);
   y += 16;
   if (lbState === "loading") return text("...", cx, y, 8, "#a89cc8", "center");
   if (lbState === "off" || !lb) return text("OFFLINE", cx, y, 8, "#a89cc8", "center");
-  if (!lb.rows.length) return text("SEI IL PRIMO!", cx, y, 8, "#b6ff00", "center");
+  if (!lb.rows.length) return text("SEI IL PRIMO!", cx, y, 8, "#7ed321", "center");
   const w = Math.min(VW - 40, 200);
   const row = (rank: number, who: string, pts: number, me: boolean) => {
-    const c = me ? "#b6ff00" : "#e6e0ff";
+    const c = me ? "#7ed321" : "#e6e0ff";
     text(`${rank}.`, cx - w / 2, y, 8, c, "left");
     text(who, cx - w / 2 + 34, y, 8, c, "left");
     text(String(pts), cx + w / 2, y, 8, c, "right");
@@ -1408,6 +1452,9 @@ function drawBoard(cx: number, y: number) {
 }
 
 function draw() {
+  g.setTransform(R, 0, 0, R, 0, 0);
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = "high";
   g.save();
   if (state === "title") drawTitle();
   else {
@@ -1420,7 +1467,7 @@ function draw() {
     g.save();
     drawHud();
     if (paused) {
-      g.fillStyle = "rgba(10,0,20,0.7)";
+      g.fillStyle = "rgba(27,16,32,0.7)";
       g.fillRect(0, 0, VW, VH);
       chromaText("PAUSA", VW / 2, VH / 2 - 8, 16, "#ffffff", 2);
     }
@@ -1433,10 +1480,7 @@ function draw() {
     g.fillRect(0, 0, VW, VH);
     g.globalAlpha = 1;
   }
-  g.drawImage(overlay, 0, 0);
-  out.setTransform(1, 0, 0, 1, 0, 0);
-  out.imageSmoothingEnabled = false;
-  out.drawImage(buf, 0, 0, canvas.width, canvas.height);
+  g.drawImage(overlay, 0, 0, VW, VH);
 }
 
 // ---------- loop ----------

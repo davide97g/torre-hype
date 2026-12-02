@@ -37,7 +37,7 @@ Una torre infinita, l'hype dell'AI che sale e tu che devi stare sopra. Più corr
 Ogni 30 secondi suona la campanella: è un nuovo giorno e la torre accelera. Al terzo giorno la campanella si rompe.
 
 CLASSIFICA
-Prima di giocare scegli un nick (o salta). Il miglior punteggio va in classifica: quella pubblica è anonima, il nick lo vedo solo io. Dopo ogni video annuncio chi ha fatto il record del gioco del giorno prima.
+Prima di giocare scegli un nick (o salta). Il miglior punteggio va in classifica. Il nick compare in classifica. Dopo ogni video annuncio chi ha fatto il record del gioco del giorno prima.
 
 COMANDI
 Frecce (o A/D) corri, Spazio salta (tienilo premuto per saltare appena tocchi), M audio, P pausa.

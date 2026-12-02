@@ -1,5 +1,5 @@
 import { beat, initAudio, isMuted, setIntensity, sfx, startMusic, stopMusic, toggleMute } from "./audio";
-import { board, player, setNick, submit, type Board } from "./scores";
+import { board, displayName, player, setNick, submit, type Board } from "./scores";
 import { A, put, setRes, wOf, type FrameName, type Img } from "./art";
 
 // Il gioco ragiona in pixel di gioco (VW x VH, la larghezza segue lo schermo: la torre si allarga fino ai bordi)
@@ -165,6 +165,10 @@ document.getElementById("skip")!.addEventListener("click", () => {
 });
 let lb: Board | null = null;
 let lbState: "idle" | "loading" | "ok" | "off" = "idle";
+function setBoard(b: Board | null) {
+  lb = b;
+  lbState = b ? "ok" : "off";
+}
 function showForm(on: boolean) {
   if (!on && nickForm.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
   nickForm.hidden = !on;
@@ -582,11 +586,8 @@ function gameOver() {
   lbState = "loading";
   const run = score > 0 ? submit(score, maxFloor, bestCombo) : Promise.resolve(null);
   run
-    .then(() => board(5))
-    .then((b) => {
-      lb = b;
-      lbState = b ? "ok" : "off";
-    });
+    .then(() => board(10))
+    .then(setBoard);
   sfx.over();
   stopMusic();
   anyPress = false;
@@ -872,11 +873,17 @@ const fontFor = (size: number) => (size >= 16 ? `${size * 1.3}px ${MARKER}` : `$
 
 // testo da cartoon: contorno scuro spesso, ombra piena sotto
 function text(str: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = "left", outline = INK) {
-  g.font = fontFor(size);
+  outlined(str, x, y, fontFor(size), Math.max(2.2, size * 0.42), color, align, outline);
+}
+// Lilita One a misura libera (numeri grandi della classifica)
+function bigText(str: string, x: number, y: number, px: number, color: string, align: CanvasTextAlign = "left") {
+  outlined(str, x, y, `${px}px ${FONT}`, Math.max(2.2, px * 0.2), color, align, INK);
+}
+function outlined(str: string, x: number, y: number, font: string, lw: number, color: string, align: CanvasTextAlign, outline: string) {
+  g.font = font;
   g.textAlign = align;
   g.textBaseline = "top";
   g.lineJoin = "round";
-  const lw = Math.max(2.2, size * 0.42);
   g.lineWidth = lw;
   g.strokeStyle = outline;
   g.strokeText(str, x, y + lw * 0.45);
@@ -1514,59 +1521,325 @@ function drawTitle() {
   y += lines.length * 13 + 10;
   if (best > 0) text(`RECORD ${best}`, cx, y, 8, "#7ed321", "center");
   placeForm(y + (best > 0 ? 16 : 2));
+  drawTitleBoard(cx);
+}
+
+// ---------- classifica: variante "Podio" ----------
+// Pannello cartoon (contorno scuro, ombra rosa piena come le scritte), podio oro/argento/bronzo, lista sotto.
+const MEDAL = ["#ffd60a", "#dfe4f5", "#ff9a4d"]; // oro, argento, bronzo
+const PANEL = "#2a1440";
+const MUTED = "#a89cc8";
+const NUM = "#ffd60a";
+type Line = { rank: number; tag: string; name: string | null; score: number; me: boolean } | "gap";
+// altezza di una riga: i puntini sono bassi, la tua riga ha un po' d'aria per il riquadro
+const lineH = (l: Line, lh: number) => (l === "gap" ? lh * 0.7 : l.me ? lh + 4 : lh);
+const linesH = (ls: Line[], lh: number) => ls.reduce((h, l) => h + lineH(l, lh), 0);
+
+const fmt = (n: number) => n.toLocaleString("it-IT");
+
+function clip(str: string, maxW: number, font: string): string {
+  g.font = font;
+  if (g.measureText(str).width <= maxW) return str;
+  let s = str;
+  while (s.length > 1 && g.measureText(`${s}…`).width > maxW) s = s.slice(0, -1);
+  return `${s.trimEnd()}…`;
+}
+const textW = (str: string, size: number) => {
+  g.font = fontFor(size);
+  return g.measureText(str).width;
+};
+
+function rr(x: number, y: number, w: number, h: number, r: number | number[]) {
+  g.beginPath();
+  g.roundRect(x, y, w, h, r);
+}
+
+function panelBox(x: number, y: number, w: number, h: number) {
+  g.lineWidth = 2.5;
+  g.strokeStyle = INK;
+  g.fillStyle = "#ff3d8b";
+  rr(x + 3, y + 4, w, h, 10);
+  g.fill();
+  g.stroke();
+  g.fillStyle = PANEL;
+  rr(x, y, w, h, 10);
+  g.fill();
+  g.stroke();
+}
+
+// pillola "TU": x = bordo sinistro, y = centro; restituisce la larghezza
+function pill(x: number, y: number): number {
+  g.font = `10px ${FONT}`;
+  const w = g.measureText("TU").width + 9;
+  g.fillStyle = "#ffd60a";
+  g.strokeStyle = INK;
+  g.lineWidth = 1.5;
+  rr(x, y - 6.5, w, 13, 6.5);
+  g.fill();
+  g.stroke();
+  g.fillStyle = INK;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText("TU", x + w / 2, y + 0.5);
+  return w;
+}
+const PILL_W = 24;
+
+function crown(cx: number, bottom: number, s: number) {
+  g.beginPath();
+  g.moveTo(cx - s, bottom);
+  g.lineTo(cx - s, bottom - s * 0.9);
+  g.lineTo(cx - s * 0.5, bottom - s * 0.4);
+  g.lineTo(cx, bottom - s * 1.1);
+  g.lineTo(cx + s * 0.5, bottom - s * 0.4);
+  g.lineTo(cx + s, bottom - s * 0.9);
+  g.lineTo(cx + s, bottom);
+  g.closePath();
+  g.fillStyle = MEDAL[0];
+  g.strokeStyle = INK;
+  g.lineWidth = 1.8;
+  g.lineJoin = "round";
+  g.fill();
+  g.stroke();
+}
+
+// tre misure di podio: grande (fine partita), media (fine partita su schermi bassi), mini (schermata iniziale)
+type PodSize = "big" | "mid" | "mini";
+const POD_H: Record<PodSize, number[]> = { big: [42, 30, 21], mid: [34, 24, 17], mini: [26, 18, 12] };
+const podiumH = (size: PodSize) => (size === "mini" ? 8 : 11) + 13 + 12 + POD_H[size][0] + 3;
+
+// podio dei primi 3: 2° a sinistra, 1° al centro più alto con la corona, 3° a destra
+function drawPodium(x: number, y: number, w: number, size: PodSize) {
+  if (!lb) return;
+  const mini = size === "mini";
+  const top = lb.rows.slice(0, 3);
+  const hs = POD_H[size];
+  const base = y + podiumH(size) - 3;
+  const gap = 5;
+  const unit = (w - gap * 2) / 3.1;
+  let bx = x;
+  for (const s of [1, 0, 2]) {
+    const cw = s === 0 ? unit * 1.1 : unit;
+    const r = top[s];
+    if (r) {
+      const bh = hs[s];
+      const by = base - bh;
+      g.fillStyle = MEDAL[s];
+      g.strokeStyle = INK;
+      g.lineWidth = 2;
+      rr(bx, by, cw, bh + 1, [6, 6, 0, 0]);
+      g.fill();
+      g.stroke();
+      const np = mini ? 12 : s === 0 ? (size === "big" ? 22 : 19) : size === "big" ? 18 : 15;
+      bigText(String(s + 1), bx + cw / 2, by + Math.max(1, (bh - np) / 2), np, "#ffffff", "center");
+      const mx = bx + cw / 2;
+      const ptsY = by - 14;
+      const pts = fmt(r.score);
+      if (r.me) {
+        const tw = textW(pts, 8);
+        const total = tw + 3 + PILL_W;
+        text(pts, mx - total / 2, ptsY, 8, NUM, "left");
+        pill(mx - total / 2 + tw + 3, ptsY + 6);
+      } else text(pts, mx, ptsY, 8, NUM, "center");
+      const name = clip(displayName(r), cw + 2, fontFor(8));
+      text(name, mx, ptsY - 13, 8, r.me ? "#7ed321" : r.name ? "#ffffff" : MUTED, "center");
+      if (s === 0) crown(mx, ptsY - 15, mini ? 5 : 7);
+    }
+    bx += cw + gap;
+  }
+  g.fillStyle = INK;
+  g.fillRect(x - 4, base, w + 8, 2.5);
+}
+
+// righe dal rank `start` in giù (max righe), con "···" e la tua riga se sei più in basso
+function listLines(start: number, max: number): Line[] {
+  if (!lb || max <= 0) return [];
+  const rows = lb.rows.slice(start);
+  const me = lb.me;
+  const line = (r: Board["rows"][number]): Line => ({ rank: r.rank, tag: r.tag, name: r.name, score: r.score, me: !!r.me });
+  let shown = rows.slice(0, max).map(line);
+  const above = lb.rows.slice(0, start); // già mostrati (podio)
+  const floorRank = above.length ? above[above.length - 1].rank : 0;
+  const lastRank = shown.length ? (shown[shown.length - 1] as { rank: number }).rank : floorRank;
+  if (me?.rank && me.rank > lastRank && max === 1) return [{ rank: me.rank, tag: me.tag, name: me.name, score: me.score, me: true }];
+  if (me?.rank && me.rank > lastRank && max >= 2) {
+    const mine: Line = { rank: me.rank, tag: me.tag, name: me.name, score: me.score, me: true };
+    shown = rows.slice(0, max - 1).map(line);
+    const last = shown.length ? (shown[shown.length - 1] as { rank: number }).rank : floorRank;
+    if (me.rank === last + 1) return [...shown, mine];
+    return [...rows.slice(0, max - 2).map(line), "gap", mine];
+  }
+  return shown;
+}
+
+// lista; medals = cerchietti oro/argento/bronzo per i primi 3 (versione senza podio)
+function drawList(x: number, y: number, w: number, lines: Line[], lh: number, medals: boolean): number {
+  const rankW = Math.max(20, ...lines.map((l) => (l === "gap" ? 0 : textW(String(l.rank), 8) + 6)));
+  for (const l of lines) {
+    if (l === "gap") {
+      text("···", x + w / 2, y - 3, 8, MUTED, "center");
+      y += lh * 0.7;
+      continue;
+    }
+    const y0 = y;
+    if (l.me) {
+      g.fillStyle = "#4d1f6e";
+      g.strokeStyle = "#ffd60a";
+      g.lineWidth = 1.5;
+      rr(x - 4, y - 1, w + 8, lh + 2, 6);
+      g.fill();
+      g.stroke();
+      y += 1.5;
+    }
+    const mid = y + 6;
+    if (medals && l.rank <= 3) {
+      g.fillStyle = MEDAL[l.rank - 1];
+      g.strokeStyle = INK;
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.arc(x + 7, mid, 6.5, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      g.font = `10px ${FONT}`;
+      g.fillStyle = INK;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(String(l.rank), x + 7, mid + 0.5);
+    } else text(String(l.rank), x, y, 8, MUTED, "left");
+    const pts = fmt(l.score);
+    text(pts, x + w, y, 8, NUM, "right");
+    const room = w - rankW - textW(pts, 8) - 8 - (l.me ? PILL_W + 4 : 0);
+    const name = clip(displayName(l), room, fontFor(8));
+    text(name, x + rankW, y, 8, l.me ? "#7ed321" : l.name ? "#ffffff" : MUTED, "left");
+    if (l.me) pill(x + rankW + textW(name, 8) + 4, mid);
+    y = y0 + lineH(l, lh);
+  }
+  return y;
+}
+
+function nextLine(): string | null {
+  if (!lb?.me?.rank) return null;
+  if (lb.me.rank === 1) return "SEI IN TESTA!";
+  const n = lb.next;
+  if (!n) return null;
+  return `+${fmt(n.score - lb.me.score + 1)} PUNTI E SUPERI "${displayName(n)}" (${n.rank}°)`;
+}
+function drawNext(cx: number, y: number, w: number) {
+  const s = nextLine();
+  if (!s) return;
+  if (s.startsWith("SEI")) return rainbowText(s, cx, y, 8, clock * 200, 1);
+  const n = lb!.next!;
+  // tronca il nome, non il resto della frase
+  const head = `+${fmt(n.score - lb!.me!.score + 1)} PUNTI E SUPERI "`;
+  const tail = `" (${n.rank}°)`;
+  const name = clip(displayName(n), w - textW(head + tail, 8), fontFor(8));
+  text(`${head}${name}${tail}`, cx, y, 8, "#7ed321", "center");
 }
 
 function drawOver() {
   g.fillStyle = "rgba(27,16,32,0.8)";
   g.fillRect(0, 0, VW, VH);
   const cx = VW / 2;
-  let y = Math.round(VH * 0.18);
-  // testo glitchato
+  const pw = Math.min(VW - 18, 300);
+  const px = Math.round(cx - pw / 2);
+  const tight = VH < 430;
+  const titleH = 18 + (tight ? 26 : 36);
+  const footH = isTouch ? 22 : 36;
+  const headH = tight ? 56 : 64; // punti + record + riga piano/monete/combo
+  const podSize: PodSize = tight ? "mid" : "big";
+  const hasRows = lbState === "ok" && !!lb && lb.rows.length > 0;
+  const lh = 15;
+  const pod = hasRows ? podiumH(podSize) : 0;
+  const fixed = 8 + headH + 16 + (hasRows ? pod + 8 + 18 : 26) + 6;
+  const fit = Math.max(0, Math.floor((VH - 16 - titleH - footH - fixed) / lh));
+  const lines = hasRows ? listLines(3, Math.min(fit, 7 + 2)) : [];
+  const listH = linesH(lines, lh);
+  const panelH = fixed + listH;
+  let y = Math.max(8, Math.round((VH - (titleH + panelH + footH)) / 2));
+
+  // titolo glitchato
   const gl = Math.random() < 0.15 ? rand(-4, 4) : 0;
   chromaText(overLine, cx + gl, y, 8, "#ff2b4a", 2);
-  y += 20;
-  chromaText("GAME OVER", cx, y, VW >= 300 ? 24 : 16, "#ffffff", 3 + Math.sin(clock * 20) * 2);
-  y += 44;
-  const rows: [string, string][] = [
-    ["PIANO", String(maxFloor)],
-    ["PUNTI", String(score)],
-    ["MONETE", String(coins)],
-    ["COMBO MAX", bestCombo ? String(bestCombo) : "-"],
-    ["RECORD", String(best)],
-  ];
-  for (const [k, v] of rows) {
-    text(k, cx - 6, y, 8, "#a89cc8", "right");
-    text(v, cx + 6, y, 8, "#ffffff", "left");
-    y += 14;
+  y += 18;
+  chromaText("GAME OVER", cx, y, tight ? 16 : 24, "#ffffff", 3 + Math.sin(clock * 20) * 2);
+  y += tight ? 26 : 36;
+
+  panelBox(px, y, pw, panelH);
+  const ix = px + 12;
+  const iw = pw - 24;
+  let iy = y + 8;
+  // punteggio della partita e record
+  text("PUNTI", ix, iy, 8, MUTED, "left");
+  bigText(fmt(score), ix, iy + 13, tight ? 25 : 30, "#ffffff", "left");
+  const newRec = score >= best && score > 0;
+  if (newRec) rainbowText("NUOVO RECORD!", ix + iw - textW("NUOVO RECORD!", 8) / 2, iy, 8, clock * 200, 1);
+  else text("RECORD", ix + iw, iy, 8, MUTED, "right");
+  bigText(fmt(best), ix + iw, iy + 15, tight ? 18 : 20, "#ff3d8b", "right");
+  iy += tight ? 42 : 50;
+  const stats = `PIANO ${maxFloor}   MONETE ${coins}   COMBO ${bestCombo || "-"}`;
+  text(stats, cx, iy, 8, "#e6e0ff", "center");
+  iy += 14;
+  g.fillStyle = INK;
+  g.fillRect(px + 2, iy, pw - 4, 2.5);
+  iy += 8;
+  const players = lb && lbState === "ok" ? `CLASSIFICA · ${lb.total} GIOCATOR${lb.total === 1 ? "E" : "I"}` : "CLASSIFICA";
+  text(players, cx, iy, 8, "#ff3d8b", "center");
+  iy += 16;
+  if (!hasRows) {
+    const msg = lbState === "loading" || lbState === "idle" ? "..." : lbState === "off" || !lb ? "OFFLINE" : "SEI IL PRIMO!";
+    text(msg, cx, iy + 4, 8, msg === "SEI IL PRIMO!" ? "#7ed321" : MUTED, "center");
+  } else {
+    drawPodium(ix, iy, iw, podSize);
+    iy += pod + 8;
+    iy = drawList(ix, iy, iw, lines, lh, false);
+    drawNext(cx, iy + 3, iw);
   }
-  if (score >= best && score > 0) rainbowText("NUOVO RECORD!", cx, y + 8, 8, clock * 200, 2);
+  y += panelH + 14;
+
   if (overDelay <= 0 && Math.floor(clock * 2) % 2 === 0)
-    text(isTouch ? "TOCCA PER RIPROVARE" : "PREMI UN TASTO", cx, y + 30, 8, "#ffffff", "center");
-  if (!isTouch && overDelay <= 0) text("ESC: CAMBIA NOME", cx, y + 44, 8, "#a89cc8", "center");
-  drawBoard(cx, y + 66);
+    text(isTouch ? "TOCCA PER RIPROVARE" : "PREMI UN TASTO", cx, y, 8, "#ffffff", "center");
+  if (!isTouch && overDelay <= 0) text("ESC: CAMBIA NOME", cx, y + 14, 8, MUTED, "center");
 }
 
-function drawBoard(cx: number, y: number) {
-  chromaText("CLASSIFICA", cx, y, 8, "#ff3d8b", 1);
-  y += 16;
-  if (lbState === "loading") return text("...", cx, y, 8, "#a89cc8", "center");
-  if (lbState === "off" || !lb) return text("OFFLINE", cx, y, 8, "#a89cc8", "center");
-  if (!lb.rows.length) return text("SEI IL PRIMO!", cx, y, 8, "#7ed321", "center");
-  const w = Math.min(VW - 40, 200);
-  const row = (rank: number, who: string, pts: number, me: boolean) => {
-    const c = me ? "#7ed321" : "#e6e0ff";
-    text(`${rank}.`, cx - w / 2, y, 8, c, "left");
-    text(who, cx - w / 2 + 34, y, 8, c, "left");
-    text(String(pts), cx + w / 2, y, 8, c, "right");
-    y += 13;
-  };
-  for (const r of lb.rows) row(r.rank, r.me ? "TU" : `#${r.tag}`, r.score, !!r.me);
-  if (lb.me?.rank && lb.me.rank > lb.rows.length) {
-    text("...", cx, y - 4, 8, "#a89cc8", "center");
-    y += 9;
-    row(lb.me.rank, "TU", lb.me.score, true);
+// schermata iniziale: la classifica in piccolo, di fianco al titolo se c'è posto, altrimenti sotto il form del nick
+function drawTitleBoard(cx: number) {
+  if (lbState !== "ok" || !lb || !lb.rows.length || nickForm.hidden) return;
+  const cr = canvas.getBoundingClientRect();
+  const fr = nickForm.getBoundingClientRect();
+  if (!cr.height) return;
+  const k = VH / cr.height;
+  const formBottom = (fr.bottom - cr.top) * k;
+  const formHalf = (fr.width / 2) * k;
+  const lh = 14;
+  const head = 20;
+  // di fianco: lista con le medaglie
+  const sideL = cx + Math.max(formHalf, 112) + 6;
+  const free = VW - 6 - sideL; // può coprire un po' il muro, non il titolo
+  if (free >= 150) {
+    const w = Math.min(free, 220);
+    const x = Math.round(sideL + (free - w) / 2);
+    const lines = listLines(0, Math.min(6, Math.floor((VH - 60 - head) / lh)));
+    const h = 8 + head + linesH(lines, lh) + 4;
+    const y = Math.round((VH - h) / 2);
+    panelBox(x, y, w, h);
+    chromaText("CLASSIFICA", x + w / 2, y + 7, 8, "#ff3d8b", 1);
+    drawList(x + 10, y + 8 + head, w - 20, lines, lh, true);
+    return;
   }
-  text(`${lb.total} GIOCATORI`, cx, y + 4, 8, "#a89cc8", "center");
+  // sotto il form: podio piccolo + qualche riga, solo se ci sta (sul telefono non copre i comandi)
+  const avail = VH - formBottom - 14;
+  const w = Math.min(VW - 24, 270);
+  const x = Math.round(cx - w / 2);
+  const pod = podiumH("mini");
+  const base = 8 + head + pod + 6;
+  if (avail < base) return;
+  const lines = listLines(3, Math.min(3, Math.floor((avail - base) / lh)));
+  const h = base + linesH(lines, lh);
+  const y = Math.round(formBottom + 10 + Math.min(12, (avail - h) / 2));
+  panelBox(x, y, w, h);
+  chromaText("CLASSIFICA", cx, y + 7, 8, "#ff3d8b", 1);
+  drawPodium(x + 10, y + 8 + head, w - 20, "mini");
+  drawList(x + 10, y + 8 + head + pod + 6, w - 20, lines, lh, false);
 }
 
 function draw() {
@@ -1622,5 +1895,16 @@ layout();
 fitCanvas();
 reset();
 showForm(true);
-if (location.hostname === "localhost") Object.assign(window, { __die: gameOver }); // solo per i test in locale
+lbState = "loading";
+board(10).then((b) => {
+  if (lbState === "loading") setBoard(b);
+});
+// solo per i test in locale: __die() chiude la partita, __die(1500) con quel punteggio
+if (location.hostname === "localhost")
+  Object.assign(window, {
+    __die: (pts?: number) => {
+      if (pts) score = pts;
+      gameOver();
+    },
+  });
 requestAnimationFrame(frame);

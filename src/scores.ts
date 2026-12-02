@@ -1,7 +1,7 @@
 // Classifica online: niente login, solo un nick (anche nessuno).
 // L'id segreto vive in localStorage ("vg-player", condiviso da tutti i giochi della sfida):
 // ai giochi dopo il nick è già pronto, e rinominarsi si porta dietro tutti i punteggi.
-// La classifica pubblica è anonima: tag di 4 caratteri, e "TU" per chi gioca.
+// In classifica compare il nick; chi non l'ha messo è "Hypster #TAG" (tag di 4 caratteri), mai l'id.
 const GAME = "torre-hype";
 const API =
   location.hostname === "videogiochi.davideghiotto.it"
@@ -13,8 +13,20 @@ const KEY = "vg-player";
 const PENDING = `vg-pending-${GAME}`;
 
 export type Player = { id: string; nick: string | null };
-export type Row = { rank: number; tag: string; score: number; floor: number; me?: boolean };
-export type Board = { rows: Row[]; total: number; me: { tag: string; score: number; rank: number | null } | null };
+export type Row = { rank: number; tag: string; name: string | null; score: number; floor: number; combo: number; at: string; me?: boolean };
+export type Board = {
+  game: string;
+  total: number;
+  rows: Row[];
+  me: { tag: string; name: string | null; score: number; rank: number | null } | null;
+  next: { tag: string; name: string | null; score: number; rank: number } | null; // chi sta subito sopra di te
+};
+
+// Nome da mostrare: il nick, altrimenti l'anonimo del gioco con il tag.
+export const ANON = "Hypster";
+export function displayName(r: { tag: string; name: string | null }): string {
+  return r.name || `${ANON} #${r.tag}`;
+}
 
 function uuid(): string {
   if (crypto.randomUUID) return crypto.randomUUID();
@@ -97,11 +109,12 @@ export async function submit(score: number, floor: number, combo: number): Promi
   }
 }
 
-export async function board(limit = 5): Promise<Board | null> {
+export async function board(limit = 10): Promise<Board | null> {
   try {
     const r = await fetch(`${API}/leaderboard/${GAME}?limit=${limit}&player=${player().id}`);
     if (!r.ok) return null;
     const b = (await r.json()) as Board;
+    b.next ??= null;
     for (const row of b.rows) row.me = !!b.me && row.tag === b.me.tag;
     return b;
   } catch {
